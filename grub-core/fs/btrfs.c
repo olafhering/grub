@@ -1725,7 +1725,24 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 		return -1;
 	    }
 	  else
-	    grub_memcpy (buf, data->extent->inl + extoff, csize);
+	    {
+	      /*
+	       * Bound the copy to the bytes actually present in the inline
+	       * extent.  extoff/csize derive from the attacker-controlled
+	       * extent->size, so a short inline item with a large size field
+	       * would otherwise read past data->extent (heap overflow).
+	       */
+	      grub_size_t inl_size = data->extsize
+		- ((grub_uint8_t *) data->extent->inl
+		   - (grub_uint8_t *) data->extent);
+
+	      if (extoff >= inl_size || csize > inl_size - extoff)
+		{
+		  grub_error (GRUB_ERR_BAD_FS, "inline extent too short");
+		  return -1;
+		}
+	      grub_memcpy (buf, data->extent->inl + extoff, csize);
+	    }
 	  break;
 	case GRUB_BTRFS_EXTENT_REGULAR:
 	  if (!data->extent->laddr)
