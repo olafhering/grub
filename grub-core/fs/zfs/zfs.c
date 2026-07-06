@@ -1983,6 +1983,24 @@ zio_read (blkptr_t *bp, grub_zfs_endian_t endian, void **buf,
   if (size)
     *size = lsize;
 
+  /*
+   * The physical (on-disk) size can never exceed the logical size -- ZFS
+   * stores a block uncompressed if compression would grow it.  Both fields
+   * come straight from the block pointer, and the read buffer below is sized
+   * from lsize (uncompressed) or psize (compressed); a crafted psize > lsize
+   * would make zio_read_data() overrun the lsize-sized buffer.
+   */
+  if (psize > lsize)
+    return grub_error (GRUB_ERR_BAD_FS, "invalid block pointer sizes");
+
+  /*
+   * An uncompressed block is stored at its logical size. Only psize bytes
+   * are read (and checksummed), so a crafted psize < lsize would leave the
+   * tail of the lsize-sized buffer uninitialised.
+   */
+  if (!BP_IS_EMBEDDED (bp) && comp == ZIO_COMPRESS_OFF && psize != lsize)
+    return grub_error (GRUB_ERR_BAD_FS, "invalid block pointer sizes");
+
   if (comp >= ZIO_COMPRESS_FUNCTIONS)
     return grub_error (GRUB_ERR_NOT_IMPLEMENTED_YET,
 		       "compression algorithm %u not supported\n", (unsigned int) comp);
@@ -1995,7 +2013,11 @@ zio_read (blkptr_t *bp, grub_zfs_endian_t endian, void **buf,
     /* It's not really necessary to align to 16, just for safety.  */
     compbuf = grub_malloc (ALIGN_UP (psize, 16));
   else
-    compbuf = *buf = grub_malloc (lsize);
+    /*
+     * Zeroed because an uncompressed embedded block only fills psize of
+     * the lsize bytes.
+     */
+    compbuf = *buf = grub_zalloc (lsize);
   if (! compbuf)
     return grub_errno;
 
