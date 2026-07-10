@@ -1828,21 +1828,37 @@ zio_read_gang (blkptr_t * bp, grub_zfs_endian_t endian, dva_t * dva, void *buf,
       return err;
     }
 
-  endian = (grub_zfs_to_cpu64 (bp->blk_prop, endian) >> 63) & 1;
+  {
+    grub_size_t outer_psize = get_psize (bp, endian);
+    grub_size_t total = 0;
 
-  for (i = 0; i < SPA_GBH_NBLKPTRS; i++)
-    {
-      if (BP_IS_HOLE(&zio_gb->zg_blkptr[i]))
-	continue;
+    endian = (grub_zfs_to_cpu64 (bp->blk_prop, endian) >> 63) & 1;
 
-      err = zio_read_data (&zio_gb->zg_blkptr[i], endian, buf, data);
-      if (err)
-	{
-	  grub_free (zio_gb);
-	  return err;
-	}
-      buf = (char *) buf + get_psize (&zio_gb->zg_blkptr[i], endian);
-    }
+    for (i = 0; i < SPA_GBH_NBLKPTRS; i++)
+      {
+	grub_size_t sub_psize;
+
+	if (BP_IS_HOLE(&zio_gb->zg_blkptr[i]))
+	  continue;
+
+	sub_psize = get_psize (&zio_gb->zg_blkptr[i], endian);
+	if (sub_psize > outer_psize - total)
+	  {
+	    grub_free (zio_gb);
+	    return grub_error (GRUB_ERR_BAD_FS,
+			       "gang block sub-block sizes exceed outer block psize");
+	  }
+	total += sub_psize;
+
+	err = zio_read_data (&zio_gb->zg_blkptr[i], endian, buf, data);
+	if (err)
+	  {
+	    grub_free (zio_gb);
+	    return err;
+	  }
+	buf = (char *) buf + sub_psize;
+      }
+  }
   grub_free (zio_gb);
   return GRUB_ERR_NONE;
 }
