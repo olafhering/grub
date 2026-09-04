@@ -45,6 +45,7 @@ struct disk_dev
   grub_uint64_t           num_blocks;
   unsigned int            log_sector_size;
   grub_uint32_t           opened;
+  grub_uint32_t           dirty;
   grub_uint32_t           valid;
   grub_uint32_t           boot_dev;
 };
@@ -82,6 +83,19 @@ static const char *block_blacklist[] = {
 };
 
 #define STRCMP(a, b) ((a) && (b) && (grub_strcmp (a, b) == 0))
+
+/* Release a device, so that it is opened again the next time it is used. */
+static void
+close_disk (struct disk_dev *dev)
+{
+  if (dev->opened == 0)
+    return;
+
+  grub_ieee1275_close (dev->ihandle);
+  dev->ihandle = 0;
+  dev->opened = 0;
+  dev->dirty = 0;
+}
 
 static char *
 strip_ob_partition (char *path)
@@ -676,12 +690,24 @@ grub_obdisk_write (grub_disk_t disk, grub_disk_addr_t sector,
                          disk->name);
     }
 
+  dev->dirty = 1;
   return GRUB_ERR_NONE;
 }
 
 static void
 grub_obdisk_close (grub_disk_t disk)
 {
+  struct disk_dev *dev = (struct disk_dev *) disk->data;
+
+  /*
+   * The firmware does not commit a write until the instance is closed, and
+   * obdisk otherwise keeps a device open for the whole session, so a
+   * save_env with no boot after it was lost on reset. Release a device that
+   * has been written to; ensure_open() opens it again when it is used.
+   */
+  if (dev != NULL && dev->dirty != 0)
+    close_disk (dev);
+
   grub_memset (disk, 0, sizeof (*disk));
 }
 
@@ -1153,7 +1179,7 @@ grub_obdisk_open (const char *name, grub_disk_t disk)
     return err;
 
   disk->total_sectors = dev->num_blocks;
-  disk->id = dev->ihandle;
+  disk->id = (unsigned long) dev;
   disk->data = dev;
   disk->log_sector_size = dev->log_sector_size;
   return GRUB_ERR_NONE;
