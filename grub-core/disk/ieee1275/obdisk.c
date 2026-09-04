@@ -256,7 +256,7 @@ static struct parent_dev *
 open_new_parent (const char *parent)
 {
   struct parent_dev *op = init_parent(parent);
-  grub_ieee1275_ihandle_t ihandle;
+  grub_ieee1275_ihandle_t ihandle = 0;
   grub_ieee1275_phandle_t phandle;
   grub_uint32_t address_cells = 2;
 
@@ -277,6 +277,7 @@ open_new_parent (const char *parent)
     {
       grub_error (GRUB_ERR_BAD_DEVICE, "unable to get parent %s", parent);
       grub_print_error ();
+      grub_ieee1275_close (ihandle);
       free_parent_dev (op);
       return NULL;
     }
