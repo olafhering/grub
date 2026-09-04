@@ -1154,10 +1154,18 @@ grub_obdisk_iterate (grub_disk_dev_iterate_hook_t hook, void *hook_data,
   struct disk_dev *dev;
   const char *name;
 
+  /*
+   * Enumerating opens every controller and probes every target on it, which
+   * is expensive, and this is called once per consumer of the device list -
+   * some of which iterate repeatedly. Enumerate once. A device that appears
+   * or disappears mid-session is therefore not reflected in an iteration,
+   * though find_grub_devpath() still enumerates when a name cannot be found.
+   */
   if (pull != GRUB_DISK_PULL_NONE)
     return 0;
 
-  enumerate_devices ();
+  if (disks_enumerated == 0)
+    enumerate_devices ();
 
   FOR_LIST_ELEMENTS (dev, disk_devs)
     {
