@@ -911,27 +911,25 @@ vendor_is_ATA(const char *path)
 static void
 check_hba_identifiers (const char *sysfs_path, int *vendor, int *device_id)
 {
-  char *ed = strstr (sysfs_path, "host");
+  const char *ed = strstr (sysfs_path, "host");
+  int p_len;
   size_t path_size;
-  char *p, *path;
+  char *path;
   char buf[8];
   int fd;
 
   if (!ed)
     return;
 
-  p = xstrdup (sysfs_path);
-  ed = strstr (p, "host");
+  p_len = (int) (ed - sysfs_path);
 
-  *ed = '\0';
-
-  path_size = (strlen (p) + sizeof ("vendor"));
+  path_size = (p_len + sizeof ("vendor"));
   path = xmalloc (path_size);
 
   if (!path)
     goto out;
 
-  snprintf (path, path_size, "%svendor", p);
+  snprintf (path, path_size, "%.*svendor", p_len, sysfs_path);
   fd = open (path, O_RDONLY);
 
   if (fd < 0)
@@ -945,7 +943,7 @@ check_hba_identifiers (const char *sysfs_path, int *vendor, int *device_id)
   close (fd);
   sscanf (buf, "%x", vendor);
 
-  snprintf (path, path_size, "%sdevice", p);
+  snprintf (path, path_size, "%.*sdevice", p_len, sysfs_path);
   fd = open (path, O_RDONLY);
 
   if (fd < 0)
@@ -961,7 +959,6 @@ check_hba_identifiers (const char *sysfs_path, int *vendor, int *device_id)
 
  out:
   free (path);
-  free (p);
 }
 
 static ofpath_sparc_addressing
