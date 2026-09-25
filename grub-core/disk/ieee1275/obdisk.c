@@ -450,12 +450,11 @@ canonicalise_disk (const char *devname)
       /*
        * Preserve the original node name prefix ("disk@", "namespace@", etc.)
        * and replace only the unit address with the canonicalised value.
+       * grub_snprintf() has no "%.*s", so end the prefix at its '@'.
        */
-      grub_snprintf (real_canon, real_unit_str_len, "%s/%.*s%s",
-                     op->name,
-                     (int) node_prefix_len,
-                     last_slash + 1,
-                     real_unit_address);
+      *unit_address = '\0';
+      grub_snprintf (real_canon, real_unit_str_len, "%s/%s%s",
+                     op->name, last_slash + 1, real_unit_address);
 
       grub_free (canon);
       canon = real_canon;
