@@ -5,6 +5,7 @@ set -e
 # Copyright (C) 2006,2007,2008,2009  Free Software Foundation, Inc.
 # Copyright (C) 2020  Free Software Foundation, Inc.
 # Copyright (C) 2026  Thomas Grainger <tagrain@gmail.com>
+# Copyright (C) 2026  Guoxin Pu <pugokushin@gmail.com>
 #
 # Based on util/grub.d/30_os-prober.in and util/grub.d/30_uefi-firmware.in
 #
@@ -156,10 +157,32 @@ fi
 # rejection) do not update grubenv.  Cf. 30_os-prober.in:204.
 SAVEDEFAULT="`save_default_entry`"
 
+# Check whether the efibootmgr output contains at least one '/File(' in its
+# BootEntry. If that's not the case then it's probably using efivar >= 39,
+# and we need to extract path carefully later
+if printf '%s\n' "${EFI_OUTPUT}" | grep -q '^Boot[0-9A-Fa-f]\{4\}.*/File('; then
+    ENTRY_SED_SUFFIX='p'
+    FILE_DEC='yes'
+else
+    # For efivar >= 39 there's no File() decoration so file path and its
+    # optional data are concatenated into a single string e.g.
+    # `HD(xxx)/EFI\debian\grubx64.efi0000424f`, so the best effort path
+    # extraction can only get `EFI\debian\grubx64.efi0000424f` as we cannot
+    # naively assume .efi suffix which could also exist in optional data when
+    # they're valid ASCII. Luckily there's optional data hexdecimal line e.g.
+    # `    data: 00 00 42 4f` in the efibootmgr verbose output. So prepare the
+    # optdata for later precise stripping of the suffix.
+    # Read past a following `dp:` line and append any `data:` line as a fourth
+    # field. Strip spaces only from `data:` bytes.  `P` prints the entry; `D`
+    # preserves a following Boot line for the next cycle.
+    ENTRY_SED_SUFFIX="; t entry; d; :entry; \$!N; s/\n *dp:[^\n]*$//; t entry; :data; s/\(\n *data:.*\) /\1/; t data; s/\n *data: */${TAB}/; P; D"
+    FILE_DEC=''
+fi
+
 bootnext_entries="$(
 printf '%s\n' "${EFI_OUTPUT}" | \
-    sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)${ACTIVE_PAT} *\([^${TAB}]*\)${TAB}\{0,1\}\(.*\)/\1${TAB}\2${TAB}\3/p" | \
-while IFS="${TAB}" read -r bootnum label devpath; do
+    sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)${ACTIVE_PAT} *\([^${TAB}]*\)${TAB}\{0,1\}\(.*\)/\1${TAB}\2${TAB}\3/${ENTRY_SED_SUFFIX}" | \
+while IFS="${TAB}" read -r bootnum label devpath optdata; do
 
     [ -z "${label}" ] && continue
 
@@ -169,25 +192,62 @@ while IFS="${TAB}" read -r bootnum label devpath; do
     # the actual binary loaded — for chainloaded entries such as the fwupd
     # firmware updater (shim + fwupdx64.efi), this is the chainload target
     # rather than the shim, so it will not match any os-prober OS path.
-    # Entries without a File() path (PXE, HTTP boot) have efi_file="".
+    if [ "${FILE_DEC}" = 'yes' ] ; then
+        efi_file="`printf '%s' "${devpath}" | \
+            sed -n 's|.*File(\([^)]*\)).*|\1|p'`"
+    else
+        # efibootmgr's show_var_path() prints 16-byte data as {GUID} or {name}.
+        # Otherwise parse_raw_text() uses literal ASCII if every byte is
+        # in 0x20..0x7f, and hex if any byte is outside that range.
+        # For simplicity, don't duplicate the formatting logic of efibootmgr
+        # and efivar here to match exact suffix to strip. Just calculate the
+        # length of optional data and strip the tail of that length.
+        opt_len=${#optdata}
+        if [ "${opt_len}" = 32 ]; then
+            # Names have variable length; count from the final opening brace.
+            opt_suffix="${devpath##*\{}"
+            opt_len=$(( ${#opt_suffix} + 1 ))
+        elif [ -n "${optdata}" ] && \
+             printf '%s\n' "${optdata}" | grep -q '^\([2-7][0-9a-f]\)*$'; then
+            opt_len=$(( opt_len / 2 ))
+        fi
+        efi_file="`printf '%s' "${devpath}" | \
+            sed -n 's|.\{'"${opt_len}"'\}$||; s|.*/\([^()/]\+\)$|\1|p'`"
+        # Mirror efibootmgr's shim handling for NUL-terminated UTF-16LE ASCII
+        # targets.  Leave non-ASCII or other optional data uninterpreted.
+        case "`printf '%s' "${efi_file}" | tr 'A-Z' 'a-z'`" in
+            '\efi\'*'\shim'*.efi)
+                if printf '%s\n' "${optdata}" | grep -q '^\([2-7][0-9a-f]00\)\+0000$'; then
+                    opt_suffix="`printf '%s' "${optdata%0000}" | sed 's/\(..\)00/0x\1 /g'`"
+                    opt_suffix="`printf '\\\\%03o' ${opt_suffix}`"
+                    efi_file=".`printf '%b' "${opt_suffix}"`"
+                fi ;;
+        esac
+    fi
+    # Unmatched paths (PXE or HTTP) have efi_file="".
     # The backslash is written as its octal escape \134: inside backticks a
     # literal '\\' is collapsed to a single '\' before tr runs, leaving an
     # ambiguous '\A' escape that mangles the path.
-    efi_file="`printf '%s' "${devpath}" | \
-        sed -n 's|.*File(\([^)]*\)).*|\1|p' | \
+    efi_file="`printf '%s' "${efi_file}" | \
         tr '\134A-Z' '/a-z'`"
 
     # Skip a firmware entry that boots this grub (see SELF_* above): its ESP
-    # must be one we manage (HD() GPT PARTUUID is one of SELF_PARTUUIDS) and
+    # must be one we manage (HD() PARTUUID is one of SELF_PARTUUIDS) and
     # its \EFI\<vendor>\ directory one of ours (File() segment is one of
     # SELF_VENDORS).  Both are required so a shared ESP does not also drop the
-    # other distro.  MBR/PXE entries carry no GPT PARTUUID, so entry_partuuid
+    # other distro.  PXE entries carry no PARTUUID, so entry_partuuid
     # stays empty; entries with no /efi/<vendor>/ File() path (e.g. /EFI/BOOT
     # removable fallback) yield an empty entry_vendor.  The emptiness guards
     # below keep either from matching an (impossible) empty list line.
     entry_partuuid="`printf '%s' "${devpath}" | \
-        sed -n 's|.*HD([0-9]*,GPT,\([0-9A-Fa-f-]\{36\}\),.*|\1|p' | \
+        sed -n 's|.*HD([0-9]*,GPT,\([0-9A-Fa-f-]\{36\}\),.*|\1|p
+                s|.*HD(\([1-4]\),MBR,0x\([0-9A-Fa-f]\{1,8\}\),.*|\1:\2|p' | \
         tr 'A-Z' 'a-z'`"
+    # efivar omits leading zeros in the MBR signature; grub-probe uses %08x.
+    case "${entry_partuuid}" in
+        *:*) entry_partuuid="`printf '%08x-%02x' \
+                 "0x${entry_partuuid#*:}" "${entry_partuuid%:*}"`" ;;
+    esac
     entry_vendor="`printf '%s' "${efi_file}" | \
         sed -n 's,^/efi/\([^/]*\)/.*,\1,p'`"
     if [ -n "${entry_partuuid}" ] && \

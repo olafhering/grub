@@ -82,6 +82,7 @@
           - fdt_unit_test
           - fortify_test
           - gettext_strings_test
+          - grub_mkconfig_bootnext_path_test
           - grub_mkconfig_bootnext_self_test
           - grub_mkconfig_bootnext_test
           - grub_script_blanklines

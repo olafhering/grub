@@ -1,0 +1,189 @@
+#!@BUILD_SHEBANG@
+set -u
+
+# Check EFI path extraction against os-prober, including optional data.
+# Copyright (C) 2026  Guoxin Pu <pugokushin@gmail.com>
+#
+# GRUB is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# GRUB is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with GRUB.  If not, see <http://www.gnu.org/licenses/>.
+#
+# Strategy: run 31_efi_bootnext with stubbed firmware entries and os-prober
+# results.  os-prober recognises \EFI\otheros\grubx64.efi and shimx64.efi,
+# but not fwupdx64.efi.  No ESP is identified as our own, so only the path
+# filter determines which entries are kept.
+#
+# The first listing tests optional data with both File() and bare paths:
+#
+#   Boot0000, 000A, 000C  grubx64.efi + current data case -> kept
+#   Boot000B              grubx64.efi, always without data -> kept
+#   Boot0011              fwupdx64.efi + current data case -> dropped
+#
+# Data cases are none, hex, ASCII, numeric GUID and named GUID.  Boot000B
+# sits between entries carrying data to check that data stays with its entry;
+# Boot0011 also checks handling of data at the end of the listing.
+#
+# A separate listing checks the final file component and network paths:
+#
+#   Boot000D  grubx64.efi followed by fwupdx64.efi -> dropped
+#   Boot000E  PXE, no EFI file path -> kept
+#   Boot000F  HTTP, no EFI file path -> kept
+#   Boot0010  shimx64.efi with a UTF-16LE ASCII updater target -> dropped
+#             (File(.\fwupdx64.efi) when decorated, hex data when bare)
+#   Boot0012  the same shim without a chainload target -> kept
+#
+# Repeat with different directory, filename and extension case: FAT paths
+# are case-insensitive, including when identifying shim before decoding data.
+
+if [ ! -d /sys/firmware/efi ]; then
+    echo "SKIP: /sys/firmware/efi not present on host" >&2
+    exit 77
+fi
+
+builddir="@builddir@"
+[ -d "$builddir" ] || builddir="$PWD"
+src_lib="$builddir/grub-mkconfig_lib"
+src_helper="$builddir/31_efi_bootnext"
+if [ ! -f "$src_lib" ] || [ ! -f "$src_helper" ]; then
+    echo "SKIP: grub-mkconfig artifacts not built" >&2
+    exit 77
+fi
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/grub-mkconfig-bootnext-path.XXXXXXXX") || exit 99
+trap 'rm -rf "$tmp"' EXIT INT TERM
+mkdir -p "$tmp/bin" "$tmp/share/grub"
+cp "$src_lib" "$tmp/share/grub/grub-mkconfig_lib"
+cat > "$tmp/bin/efibootmgr" <<EOF
+#!/bin/sh
+cat "$tmp/efiout.txt"
+EOF
+for tool in findmnt grub-probe; do
+    cat > "$tmp/bin/$tool" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+done
+cat > "$tmp/bin/os-prober" <<'EOF'
+#!/bin/sh
+printf '%s\n' '/dev/sda1@/efi/otheros/grubx64.efi:Other OS:otheros:efi'
+printf '%s\n' '/dev/sda1@/efi/otheros/shimx64.efi:Other OS:otheros:efi'
+EOF
+chmod +x "$tmp/bin"/*
+
+TAB=$(printf '\t')
+HD='HD(1,GPT,11111111-2222-3333-4444-555555555555,0x800,0x100000)'
+for format in decorated bare; do
+    case "$format" in
+        decorated) start='File('; end=')' ;;
+        bare) start=''; end='' ;;
+    esac
+    for data in none hex ascii guid named-guid; do
+        case "$data" in
+            none) suffix=''; bytes='' ;;
+            hex) suffix='0000424f'; bytes='00 00 42 4f' ;;
+            # Printable optional data is literal, including regex metacharacters
+            # and slashes.  It must be removed before selecting the last path.
+            ascii) suffix=' /foo.*[x]'; bytes='20 2f 66 6f 6f 2e 2a 5b 78 5d' ;;
+            guid)
+                suffix='{12345678-1234-abcd-1234-567890abcdef}'
+                bytes='78 56 34 12 34 12 cd ab 12 34 56 78 90 ab cd ef' ;;
+            named-guid)
+                suffix='{global}'
+                bytes='61 df e4 8b ca 93 d2 11 aa 0d 00 e0 98 03 2b 8c' ;;
+        esac
+        {
+            # Consecutive entries with and without data exercise record bounds;
+            # data on the last entry exercises end-of-input handling as well.
+            for num in 0000 000A 000B 000C 0011; do
+                file='\EFI\OtherOS\grubx64.efi'
+                [ "$num" != 0011 ] || file='\EFI\OtherOS\fwupdx64.efi'
+                printf 'Boot%s* Other OS%s%s/%s%s%s' \
+                    "$num" "$TAB" "$HD" "$start" "$file" "$end"
+                if [ "$num" = 000B ]; then
+                    printf '\n'
+                else
+                    printf '%s\n' "$suffix"
+                    # efibootmgr -v also emits a dp: line before data:.
+                    printf '      dp: 04 01 / 7f ff 04 00\n'
+                    [ -z "$bytes" ] || printf '    data: %s\n' "$bytes"
+                fi
+            done
+        } > "$tmp/efiout.txt"
+        out=$(PATH="$tmp/bin:$PATH" pkgdatadir="$tmp/share/grub" \
+            grub_probe="$tmp/bin/grub-probe" GRUB_DISTRIBUTOR=Ubuntu \
+            GRUB_DISABLE_BOOTNEXT="" GRUB_BOOTNEXT_OMIT_INACTIVE="" \
+            sh "$src_helper" 2>/dev/null) || exit 1
+        for num in 0000 000A 000B 000C; do
+            case "$out" in
+                *efi-bootnext-${num}*) : ;;
+                *) echo "FAIL ($format, $data): Boot$num path did not match os-prober" >&2
+                   printf '%s\n' "$out" >&2
+                   exit 1 ;;
+            esac
+        done
+        # An empty extracted path bypasses os-prober.  Check rejection too,
+        # so accidentally erasing the entire file path cannot pass this test.
+        case "$out" in
+            *efi-bootnext-0011*)
+                echo "FAIL ($format, $data): updater bypassed os-prober" >&2
+                exit 1 ;;
+        esac
+    done
+
+    for shim_path in '\EFI\otheros\shimx64.efi' \
+                     '\efi\otheros\shimx64.efi' \
+                     '\EfI\OtherOS\shimx64.efi' \
+                     '\EFI\otheros\SHIMX64.efi' \
+                     '\EFI\otheros\shimx64.EFI'; do
+        {
+            # The last file component is the target; an updater must not match
+            # the first loader recognised by os-prober.
+            printf 'Boot000D* Updater%s%s/%s%s%s/%s%s%s\n' \
+                "$TAB" "$HD" "$start" '\EFI\otheros\grubx64.efi' "$end" \
+                "$start" '\EFI\otheros\fwupdx64.efi' "$end"
+            # Network entries have no EFI file and must bypass os-prober filtering.
+            printf 'Boot000E* PXE%sPciRoot(0x0)/MAC(001122334455,0x1)/IPv4(0.0.0.0)\n' "$TAB"
+            printf 'Boot000F* HTTP%sPciRoot(0x0)/Uri(http://example.com/boot.efi)\n' "$TAB"
+            # The same UTF-16 target is rendered as File() only when efibootmgr
+            # recognises the decorated shim path; otherwise it prints raw hex.
+            bytes="5c 00 66 00 77 00 75 00 70 00 64 00 78 00 36 00 34 00 2e 00 65 00 66 00 69 00 00 00"
+            if [ "$format" = decorated ]; then
+                suffix=' File(.\fwupdx64.efi)'
+            else
+                suffix=$(printf '%s' "$bytes" | tr -d ' ')
+            fi
+            printf 'Boot0010* Updater%s%s/%s%s%s%s\n' \
+                "$TAB" "$HD" "$start" "$shim_path" "$end" "$suffix"
+            printf '      dp: 04 01 / 7f ff 04 00\n'
+            printf '    data: %s\n' "$bytes"
+            # Matching shim itself must still work when there is no target.
+            printf 'Boot0012* Other OS%s%s/%s%s%s\n' \
+                "$TAB" "$HD" "$start" "$shim_path" "$end"
+        } > "$tmp/efiout.txt"
+        out=$(PATH="$tmp/bin:$PATH" pkgdatadir="$tmp/share/grub" \
+            grub_probe="$tmp/bin/grub-probe" GRUB_DISTRIBUTOR=Ubuntu \
+            GRUB_DISABLE_BOOTNEXT="" GRUB_BOOTNEXT_OMIT_INACTIVE="" \
+            sh "$src_helper" 2>/dev/null) || exit 1
+        case "$out" in
+            *efi-bootnext-000D*|*efi-bootnext-0010*)
+                echo "FAIL ($format, $shim_path): updater matched first loader" >&2; exit 1 ;;
+        esac
+        for num in 000E 000F 0012; do
+            case "$out" in
+                *efi-bootnext-${num}*) : ;;
+                *) echo "FAIL ($format, $shim_path): Boot$num was filtered" >&2; exit 1 ;;
+            esac
+        done
+    done
+done
+
+exit 0
