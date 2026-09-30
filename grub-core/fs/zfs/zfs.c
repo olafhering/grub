@@ -739,12 +739,19 @@ fill_vdev_info_real (struct grub_zfs_data *data,
       return GRUB_ERR_NONE;
     }
 
+  /*
+   * "replacing" and "spare" are transient vdevs that exist while a device is
+   * being replaced or a hot spare is in use. ZFS reads them like a mirror, and
+   * the original device is always the first child, so do the same.
+   */
   if (grub_strcmp (type, VDEV_TYPE_MIRROR) == 0
+      || grub_strcmp (type, VDEV_TYPE_REPLACING) == 0
+      || grub_strcmp (type, VDEV_TYPE_SPARE) == 0
       || grub_strcmp (type, VDEV_TYPE_RAIDZ) == 0)
     {
       int nelm, i;
 
-      if (grub_strcmp (type, VDEV_TYPE_MIRROR) == 0)
+      if (grub_strcmp (type, VDEV_TYPE_RAIDZ) != 0)
 	fill->type = DEVICE_MIRROR;
       else
 	{
