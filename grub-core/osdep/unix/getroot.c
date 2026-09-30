@@ -173,6 +173,56 @@ grub_get_libzfs_handle (void)
 
   return __libzfs_handle;
 }
+
+static void
+add_zfs_leaf_devices (nvlist_t *vdev, char ***devices, size_t *ndevices,
+		      size_t *devices_allocated)
+{
+  nvlist_t **children;
+  unsigned int nchildren;
+  unsigned int i;
+  char *device;
+  struct stat st;
+
+  /*
+   * Interior vdevs (mirror, raidz, draid, but also the transient "replacing"
+   * and "spare" ones) have children and no path, so walk all of them rather
+   * than expecting every child of the first one to be a leaf.
+   */
+  if (NVLIST(lookup_nvlist_array) (vdev, "children", &children,
+				   &nchildren) == 0)
+    {
+      for (i = 0; i < nchildren; i++)
+	add_zfs_leaf_devices (children[i], devices, ndevices,
+			      devices_allocated);
+      return;
+    }
+
+  /* Holes, missing and indirect (removed) vdevs have no path.  */
+  if (NVLIST(lookup_string) (vdev, "path", &device) != 0)
+    return;
+
+  if (stat (device, &st) != 0)
+    return;
+
+#ifdef __sun__
+  if (grub_memcmp (device, "/dev/dsk/", sizeof ("/dev/dsk/") - 1) == 0)
+    device = xasprintf ("/dev/rdsk/%s", device + sizeof ("/dev/dsk/") - 1);
+  else if (grub_memcmp (device, "/devices", sizeof ("/devices") - 1) == 0
+	   && grub_memcmp (device + strlen (device) - 4, ",raw", 4) != 0)
+    device = xasprintf ("%s,raw", device);
+  else
+#endif
+    device = xstrdup (device);
+
+  if (*ndevices >= *devices_allocated)
+    {
+      *devices_allocated = 2 * (*devices_allocated + 8);
+      *devices = xrealloc (*devices, sizeof ((*devices)[0])
+			   * *devices_allocated);
+    }
+  (*devices)[(*ndevices)++] = device;
+}
 #endif /* USE_LIBZFS */
 
 char **
@@ -186,61 +236,25 @@ grub_util_find_root_devices_from_poolname (char *poolname)
   zpool_handle_t *zpool;
   libzfs_handle_t *libzfs;
   nvlist_t *config, *vdev_tree;
-  nvlist_t **children;
-  unsigned int nvlist_count;
-  unsigned int i;
-  char *device = 0;
+  int ret;
 
   libzfs = grub_get_libzfs_handle ();
   if (! libzfs)
     return NULL;
 
   zpool = zpool_open (libzfs, poolname);
+  if (! zpool)
+    return NULL;
+
   config = zpool_get_config (zpool, NULL);
+  if (! config)
+    error (1, 0, "zpool_get_config () failed");
 
-  if (NVLIST(lookup_nvlist) (config, "vdev_tree", &vdev_tree) != 0)
-    error (1, errno, "nvlist_lookup_nvlist (\"vdev_tree\")");
+  ret = NVLIST(lookup_nvlist) (config, "vdev_tree", &vdev_tree);
+  if (ret != 0)
+    error (1, ret, "nvlist_lookup_nvlist (\"vdev_tree\")");
 
-  if (NVLIST(lookup_nvlist_array) (vdev_tree, "children", &children, &nvlist_count) != 0)
-    error (1, errno, "nvlist_lookup_nvlist_array (\"children\")");
-  assert (nvlist_count > 0);
-
-  while (NVLIST(lookup_nvlist_array) (children[0], "children",
-				     &children, &nvlist_count) == 0)
-    assert (nvlist_count > 0);
-
-  for (i = 0; i < nvlist_count; i++)
-    {
-      if (NVLIST(lookup_string) (children[i], "path", &device) != 0)
-	error (1, errno, "nvlist_lookup_string (\"path\")");
-
-      struct stat st;
-      if (stat (device, &st) == 0)
-	{
-#ifdef __sun__
-	  if (grub_memcmp (device, "/dev/dsk/", sizeof ("/dev/dsk/") - 1)
-	      == 0)
-	    device = xasprintf ("/dev/rdsk/%s",
-				device + sizeof ("/dev/dsk/") - 1);
-	  else if (grub_memcmp (device, "/devices", sizeof ("/devices") - 1)
-		   == 0
-		   && grub_memcmp (device + strlen (device) - 4,
-				   ",raw", 4) != 0)
-	    device = xasprintf ("%s,raw", device);
-	  else
-#endif
-	    device = xstrdup (device);
-	  if (ndevices >= devices_allocated)
-	    {
-	      devices_allocated = 2 * (devices_allocated + 8);
-	      devices = xrealloc (devices, sizeof (devices[0])
-				  * devices_allocated);
-	    }
-	  devices[ndevices++] = device;
-	}
-
-      device = NULL;
-    }
+  add_zfs_leaf_devices (vdev_tree, &devices, &ndevices, &devices_allocated);
 
   zpool_close (zpool);
 #else
