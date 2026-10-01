@@ -630,7 +630,7 @@ obdisk_prepare (grub_disk_t disk, grub_disk_addr_t sector)
 
   if (result < 0)
     {
-      dev->opened = 0;
+      close_disk (dev);
       return grub_error (GRUB_ERR_READ_ERROR, "seek error, can't seek block %llu",
                          (long long) sector);
     }
@@ -655,7 +655,7 @@ grub_obdisk_read (grub_disk_t disk, grub_disk_addr_t sector,
 
   if (result != (grub_ssize_t) (size << disk->log_sector_size))
     {
-      dev->opened = 0;
+      close_disk (dev);
       return grub_error (GRUB_ERR_READ_ERROR, N_("failure reading sector 0x%llx "
                                                  "from `%s'"),
                          (unsigned long long) sector,
@@ -683,7 +683,7 @@ grub_obdisk_write (grub_disk_t disk, grub_disk_addr_t sector,
 
   if (result != (grub_ssize_t) (size << disk->log_sector_size))
     {
-      dev->opened = 0;
+      close_disk (dev);
       return grub_error (GRUB_ERR_WRITE_ERROR, N_("failure writing sector 0x%llx "
                                                   "to `%s'"),
                          (unsigned long long) sector,
