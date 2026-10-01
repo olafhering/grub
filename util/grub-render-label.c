@@ -164,15 +164,22 @@ main (int argc, char *argv[])
   else
     {
       FILE *in = grub_util_fopen (arguments.input, "r");
-      size_t s;
+      long s;
       if (!in)
 	grub_util_error (_("cannot open `%s': %s"), arguments.input,
 			 strerror (errno));
-      fseek (in, 0, SEEK_END);
+      if (fseek (in, 0, SEEK_END) < 0)
+	grub_util_error (_("cannot seek `%s': %s"), arguments.input,
+			 strerror (errno));
       s = ftell (in);
-      fseek (in, 0, SEEK_SET);
-      text = xmalloc (s + 1);
-      if (fread (text, 1, s, in) != s)
+      if (s < 0)
+	grub_util_error (_("cannot get file location `%s': %s"),
+			 arguments.input, strerror (errno));
+      if (fseek (in, 0, SEEK_SET) < 0)
+	grub_util_error (_("cannot seek `%s': %s"), arguments.input,
+			 strerror (errno));
+      text = xmalloc ((size_t) s + 1);
+      if (fread (text, 1, (size_t) s, in) != (size_t) s)
 	grub_util_error (_("cannot read `%s': %s"), arguments.input,
 			 strerror (errno));
       text[s] = 0;
