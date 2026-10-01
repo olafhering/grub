@@ -11,6 +11,7 @@
 # define Elf_Shdr	Elf32_Shdr
 # define Elf_Rela       Elf32_Rela
 # define Elf_Rel        Elf32_Rel
+# define Elf_Sxword     Elf32_Sword
 # define Elf_Word       Elf32_Word
 # define Elf_Half       Elf32_Half
 # define Elf_Section    Elf32_Section

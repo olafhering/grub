@@ -11,6 +11,7 @@
 # define Elf_Shdr	Elf64_Shdr
 # define Elf_Rela       Elf64_Rela
 # define Elf_Rel        Elf64_Rel
+# define Elf_Sxword     Elf64_Sxword
 # define Elf_Word       Elf64_Word
 # define Elf_Half       Elf64_Half
 # define Elf_Section    Elf64_Section

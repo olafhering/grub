@@ -1508,7 +1508,7 @@ SUFFIX (relocate_addrs) (Elf_Ehdr *e, struct section_metadata *smd,
 			   Elf_Addr rel2_info;
 			   Elf_Addr rel2_offset;
 			   Elf_Addr rel2_sym_addr;
-			   Elf_Addr rel2_addend;
+			   Elf_Sxword rel2_addend;
 			   Elf_Addr rel2_loc;
 			   grub_int64_t rel2_off;
 
@@ -1523,8 +1523,9 @@ SUFFIX (relocate_addrs) (Elf_Ehdr *e, struct section_metadata *smd,
 				 (e, smd->symtab, ELF_R_SYM (rel2_info),
 				  image_target);
 			       rel2_addend = (s->sh_type == grub_target_to_host32 (SHT_RELA)) ?
-				 grub_target_to_host (rel2->r_addend) : 0;
-			       rel2_off = rel2_sym_addr + rel2_addend - rel2_loc;
+				 (Elf_Sxword) grub_target_to_host (rel2->r_addend) : 0;
+			       rel2_off = ((grub_int64_t) rel2_sym_addr + rel2_addend
+				   - (grub_int64_t) rel2_loc);
 			       off = rel2_off - ((rel2_off + 0x800) & 0xfffff000);
 
 			       if (ELF_R_TYPE (info) == R_RISCV_PCREL_LO12_I)
