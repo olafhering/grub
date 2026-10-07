@@ -45,4 +45,11 @@ grub_menu_try_text (struct grub_term_output *term,
 extern grub_err_t (*grub_gfxmenu_try_hook) (int entry, grub_menu_t menu,
 					    int nested);
 
+/*
+ * Optional hook called whenever an entry of the menu gets the focus, including
+ * the initial display of the menu.  It lets a module give additional feedback
+ * (e.g. audible) without the menu code depending on any hardware.
+ */
+extern void (*grub_menu_entry_focus_hook) (int entry);
+
 #endif /* GRUB_MENU_VIEWER_HEADER */

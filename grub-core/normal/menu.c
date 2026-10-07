@@ -41,6 +41,8 @@
 grub_err_t (*grub_gfxmenu_try_hook) (int entry, grub_menu_t menu,
 				     int nested) = NULL;
 
+void (*grub_menu_entry_focus_hook) (int entry) = NULL;
+
 enum timeout_style {
   TIMEOUT_STYLE_MENU,
   TIMEOUT_STYLE_COUNTDOWN,
@@ -378,6 +380,9 @@ menu_set_chosen_entry (int entry)
   struct grub_menu_viewer *cur;
   for (cur = viewers; cur; cur = cur->next)
     cur->set_chosen_entry (entry, cur->data);
+
+  if (grub_menu_entry_focus_hook)
+    grub_menu_entry_focus_hook (entry);
 }
 
 static void
@@ -452,6 +457,9 @@ menu_init (int entry, grub_menu_t menu, int nested)
     grub_print_error ();
     grub_errno = GRUB_ERR_NONE;
   }
+
+  if (grub_menu_entry_focus_hook)
+    grub_menu_entry_focus_hook (entry);
 }
 
 static void
