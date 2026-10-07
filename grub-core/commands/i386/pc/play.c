@@ -27,7 +27,9 @@
 #include <grub/cpu/io.h>
 #include <grub/command.h>
 #include <grub/i18n.h>
+#include <grub/env.h>
 #include <grub/time.h>
+#include <grub/menu_viewer.h>
 #include <grub/speaker.h>
 
 GRUB_MOD_LICENSE ("GPLv3+");
@@ -182,10 +184,96 @@ grub_cmd_play (grub_command_t cmd __attribute__ ((unused)),
   return 0;
 }
 
+/* Limits of the audible menu entry indication.  */
+#define MENU_TONES_MAX		16
+#define MENU_BEEPS_MAX		16
+#define MENU_BEEP_MS		55
+#define MENU_PITCH_MIN		20
+#define MENU_PITCH_MAX		20000
+
+/*
+ * Parse the whitespace separated list of frequencies in Hz stored in the
+ * menu_tones environment variable.  Return the number of frequencies stored
+ * in FREQS, which is zero if the variable is unset or contains anything but
+ * up to MENU_TONES_MAX numbers from the range MENU_PITCH_MIN to
+ * MENU_PITCH_MAX.
+ */
+static unsigned
+get_menu_tones (grub_uint16_t freqs[MENU_TONES_MAX])
+{
+  const char *str = grub_env_get ("menu_tones");
+  unsigned count = 0;
+
+  if (str == NULL)
+    return 0;
+
+  while (grub_isspace (*str))
+    str++;
+
+  while (*str)
+    {
+      const char *end;
+      unsigned long freq;
+
+      if (count == MENU_TONES_MAX)
+	return 0;
+
+      freq = grub_strtoul (str, &end, 0);
+      if (grub_errno != GRUB_ERR_NONE
+	  || freq < MENU_PITCH_MIN || freq > MENU_PITCH_MAX
+	  || (*end != '\0' && !grub_isspace (*end)))
+	return 0;
+
+      freqs[count++] = freq;
+
+      str = end;
+      while (grub_isspace (*str))
+	str++;
+    }
+
+  return count;
+}
+
+/*
+ * Indicate the focused menu entry by a series of beeps, one more than the
+ * entry number, cycling through the tones from the menu_tones variable.  Each
+ * beep lasts MENU_BEEP_MS followed by a pause of the same length.  The series
+ * is limited to MENU_BEEPS_MAX beeps to keep the menu responsive.  Nothing is
+ * played unless menu_tones is set to a valid list.
+ */
+static void
+indicate_menu_entry (int entry)
+{
+  grub_uint16_t freqs[MENU_TONES_MAX];
+  grub_err_t saved_errno = grub_errno;
+  unsigned count, beeps, i;
+
+  grub_errno = GRUB_ERR_NONE;
+
+  count = get_menu_tones (freqs);
+  if (count != 0 && entry >= 0)
+    {
+      beeps = (unsigned) entry < MENU_BEEPS_MAX ? entry + 1 : MENU_BEEPS_MAX;
+
+      for (i = 0; i < beeps; i++)
+	{
+	  grub_speaker_beep_on (freqs[i % count]);
+	  grub_millisleep (MENU_BEEP_MS);
+	  grub_speaker_beep_off ();
+	  grub_millisleep (MENU_BEEP_MS);
+	}
+    }
+
+  /* A malformed menu_tones is not worth an error message during navigation.  */
+  grub_errno = saved_errno;
+}
+
 static grub_command_t cmd;
 
 GRUB_MOD_INIT(play)
 {
+  grub_menu_entry_focus_hook = indicate_menu_entry;
+
   cmd = grub_register_command ("play", grub_cmd_play,
 			       N_("FILE | TEMPO [PITCH1 DURATION1] [PITCH2 DURATION2] ... "),
 			       N_("Play a tune."));
@@ -193,5 +281,7 @@ GRUB_MOD_INIT(play)
 
 GRUB_MOD_FINI(play)
 {
+  if (grub_menu_entry_focus_hook == indicate_menu_entry)
+    grub_menu_entry_focus_hook = NULL;
   grub_unregister_command (cmd);
 }
