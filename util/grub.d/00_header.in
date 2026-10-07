@@ -459,6 +459,24 @@ if [ "x${GRUB_INIT_TUNE}" != "x" ] ; then
   echo "play ${GRUB_INIT_TUNE}"
 fi
 
+# Indicate the focused menu entry by beeps (x86 PC speaker only)
+if [ "x${GRUB_MENU_TONES}" != "x" ] ; then
+  case "${GRUB_MENU_TONES}" in
+    *[!0-9\ ]*)
+      gettext_printf "Ignoring GRUB_MENU_TONES: only numbers separated by spaces are allowed\n" >&2
+      ;;
+    *)
+      cat << EOF
+if [ "\${grub_cpu}" = i386 -o "\${grub_cpu}" = x86_64 ]; then
+  insmod play
+  set menu_tones="${GRUB_MENU_TONES}"
+  export menu_tones
+fi
+EOF
+      ;;
+  esac
+fi
+
 if [ "x${GRUB_BADRAM}" != "x" ] ; then
   echo "badram ${GRUB_BADRAM}"
 fi

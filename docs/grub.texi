@@ -1621,6 +1621,13 @@ Play a tune on the speaker when GRUB starts.  This is particularly useful
 for users unable to see the screen.  The value of this option is passed
 directly to @ref{play}.
 
+@item GRUB_MENU_TONES
+Indicate the focused menu entry by a series of beeps on the PC speaker, which
+is particularly useful for users unable to see the screen.  The value is a
+list of up to 16 frequencies in Hz between 20 and 20000 separated by spaces.
+This option is only effective on x86 and sets the @samp{menu_tones} variable
+(@pxref{menu_tones}).
+
 @item GRUB_BADRAM
 If this option is set, GRUB will issue a @ref{badram} command to filter
 out specified regions of RAM.
@@ -3419,6 +3426,7 @@ These variables have special meaning to GRUB.
 * lockdown::
 * menu_color_highlight::
 * menu_color_normal::
+* menu_tones::
 * net_@var{<interface>}_boot_file::
 * net_@var{<interface>}_clientid::
 * net_@var{<interface>}_clientuuid::
@@ -3803,6 +3811,25 @@ variable changes those colors.  For the available color names,
 @pxref{color_normal}.
 
 The default is the value of @samp{color_normal} (@pxref{color_normal}).
+
+
+@node menu_tones
+@subsection menu_tones
+
+This variable contains a list of frequencies in Hz, separated by spaces, which
+makes GRUB indicate the focused menu entry audibly on the PC speaker.  When
+an entry gets the focus, including when the menu is first displayed, GRUB
+beeps once more than the number of the entry (the first entry is one beep),
+using the frequencies from the list in turn and starting over after the last
+one.  Each beep and the pause after it last 55 ms, and at most 16 beeps are
+played.  It requires the @command{play} module (@pxref{play}) to be loaded.
+
+Nothing is played if the variable is unset, empty, or contains anything but
+up to 16 numbers between 20 and 20000.  For example, @samp{440 880} makes the
+fourth entry sound as 440 Hz, 880 Hz, 440 Hz and 880 Hz beeps.
+
+@command{grub2-mkconfig} (@pxref{Simple configuration}) sets this variable if
+@samp{GRUB_MENU_TONES} is set.
 
 
 @node net_@var{<interface>}_boot_file
