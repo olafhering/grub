@@ -264,6 +264,7 @@ recv_hook (grub_net_udp_socket_t sock __attribute__ ((unused)),
   int redirect_cnt = 0;
   char *redirect_save = NULL;
   grub_uint32_t ttl_all = ~0U;
+  grub_uint16_t ancount;
 
   /* Code apparently assumed that only one packet is received as response.
      We may get multiple responses due to network condition, so check here
@@ -296,8 +297,8 @@ recv_hook (grub_net_udp_socket_t sock __attribute__ ((unused)),
       ptr++;
       ptr += 4;
     }
-  *data->addresses = grub_calloc (grub_be_to_cpu16 (head->ancount),
-				  sizeof ((*data->addresses)[0]));
+  ancount = grub_be_to_cpu16 (head->ancount);
+  *data->addresses = grub_calloc (ancount, sizeof ((*data->addresses)[0]));
   if (!*data->addresses)
     {
       grub_errno = GRUB_ERR_NONE;
@@ -305,7 +306,7 @@ recv_hook (grub_net_udp_socket_t sock __attribute__ ((unused)),
     }
   reparse_ptr = ptr;
  reparse:
-  for (i = 0, ptr = reparse_ptr; i < grub_be_to_cpu16 (head->ancount); i++)
+  for (i = 0, ptr = reparse_ptr; i < ancount; i++)
     {
       int ignored = 0;
       grub_uint8_t class;
@@ -344,6 +345,11 @@ recv_hook (grub_net_udp_socket_t sock __attribute__ ((unused)),
 	  switch (class)
 	    {
 	    case DNS_CLASS_A:
+	      if (*data->naddresses >= ancount)
+		{
+		  data->dns_err = 1;
+		  goto out;
+		}
 	      if (length != 4)
 		break;
 	      (*data->addresses)[*data->naddresses].type
@@ -355,6 +361,11 @@ recv_hook (grub_net_udp_socket_t sock __attribute__ ((unused)),
 	      data->stop = 1;
 	      break;
 	    case DNS_CLASS_AAAA:
+	      if (*data->naddresses >= ancount)
+		{
+		  data->dns_err = 1;
+		  goto out;
+		}
 	      if (length != 16)
 		break;
 	      (*data->addresses)[*data->naddresses].type
