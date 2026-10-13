@@ -588,7 +588,14 @@ grub_net_recv_ip4_packets (struct grub_net_buff *nb,
       rsm->asm_netbuff = grub_netbuff_alloc (rsm->total_len);
       if (!rsm->asm_netbuff)
 	{
-	  *prev = rsm->next;
+	  /* Re-derive prev: free_old_fragments may have freed the predecessor */
+	  struct reassemble **pp;
+	  struct reassemble *cur;
+	  for (pp = &reassembles, cur = *pp; cur; pp = &cur->next, cur = *pp)
+	    if (cur == rsm)
+	      break;
+	  if (cur == rsm)
+	    *pp = rsm->next;
 	  free_rsm (rsm);
 	  return grub_errno;
 	}
@@ -661,7 +668,16 @@ grub_net_recv_ip4_packets (struct grub_net_buff *nb,
 
       rsm->asm_netbuff = 0;
       res_len = rsm->total_len;
-      *prev = rsm->next;
+      /* Re-derive prev: free_old_fragments may have freed the predecessor */
+      {
+	struct reassemble **pp;
+	struct reassemble *cur;
+	for (pp = &reassembles, cur = *pp; cur; pp = &cur->next, cur = *pp)
+	  if (cur == rsm)
+	    break;
+	if (cur == rsm)
+	  *pp = rsm->next;
+      }
       free_rsm (rsm);
 
       if (grub_netbuff_put (ret, res_len))
