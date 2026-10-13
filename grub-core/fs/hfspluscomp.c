@@ -139,6 +139,13 @@ hfsplus_read_compressed_real (struct grub_hfsplus_file *node,
       if (node->cbuf_block != block)
 	{
 	  grub_uint32_t sz = grub_le_to_cpu32 (node->compress_index[block].size);
+	  if (sz > HFSPLUS_COMPRESS_BLOCK_SIZE)
+	    {
+	      grub_error (GRUB_ERR_BAD_COMPRESSED_DATA,
+			  "compressed chunk too large");
+	      grub_free (tmp_buf);
+	      return -1;
+	    }
 	  grub_size_t ts;
 	  if (!tmp_buf)
 	    tmp_buf = grub_malloc (HFSPLUS_COMPRESS_BLOCK_SIZE);
