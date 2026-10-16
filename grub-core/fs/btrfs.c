@@ -49,6 +49,27 @@ GRUB_MOD_LICENSE ("GPLv3+");
 
 #define GRUB_BTRFS_SIGNATURE "_BHRfS_M"
 
+/*
+ * Maximum height of a btrfs B-tree.  The node level is stored in the header
+ * and must strictly decrease from the root down to the leaves, so a valid
+ * tree never has more than this many levels.  Used to bound the descent in
+ * lower_bound() against cyclic/self-referential node pointers.
+ */
+#define GRUB_BTRFS_MAX_LEVEL 8
+
+/*
+ * Largest metadata node btrfs supports (nodesize is at most 64 KiB).  The
+ * node header stores nitems, which is attacker-controlled and is used as the
+ * bound of the per-item read loops in lower_bound() and next().  No node can
+ * hold more items than fit, after the header, in a maximum-size node, so this
+ * caps nitems and prevents those loops from spinning up to 2^32 times (each
+ * doing a logical read) on a crafted image -- a denial-of-service hang.
+ */
+#define GRUB_BTRFS_MAX_NODE_SIZE 65536
+
+/* Tree blocks carry metadata_uuid instead of the fsid when this is set. */
+#define GRUB_BTRFS_FEATURE_INCOMPAT_METADATA_UUID (1ULL << 10)
+
 /* From http://www.oberhumer.com/opensource/lzo/lzofaq.php
  * LZO will expand incompressible data by a little amount. I still haven't
  * computed the exact values, but I suggest using these formulas for
@@ -86,12 +107,18 @@ struct grub_btrfs_superblock
   grub_uint64_t bytes_used;
   grub_uint64_t root_dir_objectid;
   grub_uint64_t num_devices;
-  grub_uint8_t dummy3a[0x10];
+  grub_uint32_t sectorsize;
+  grub_uint32_t nodesize;
+  grub_uint8_t dummy3a[0x8];
   grub_uint32_t sys_chunk_array_size;
-  grub_uint8_t dummy3b[0x25];
+  grub_uint8_t dummy3b[0x18];
+  grub_uint64_t incompat_flags;
+  grub_uint8_t dummy3c[0x5];
   struct grub_btrfs_device this_device;
   char label[0x100];
-  grub_uint8_t dummy4[0x100];
+  grub_uint8_t dummy4a[0x10];
+  grub_btrfs_uuid_t metadata_uuid;
+  grub_uint8_t dummy4b[0xe0];
   grub_uint8_t bootstrap_mapping[0x800];
 } GRUB_PACKED;
 
@@ -196,6 +223,15 @@ struct grub_btrfs_leaf_descriptor
     unsigned maxiter;
     int leaf;
   } *data;
+  /*
+   * Key returned by the previous next() call.  An in-order B-tree walk yields
+   * strictly increasing keys; if next() ever returns a key that does not
+   * advance, the tree's node pointers form a cycle (e.g. internal slots that
+   * reuse the same child block), which would otherwise let a tiny crafted
+   * image emit unboundedly many entries -- a denial-of-service hang.
+   */
+  struct grub_btrfs_key last_key;
+  int have_last_key;
 };
 
 struct grub_btrfs_root_ref
@@ -302,7 +338,25 @@ read_sblock (grub_disk_t disk, struct grub_btrfs_superblock *sb)
   if (err == GRUB_ERR_OUT_OF_RANGE)
     grub_errno = err = GRUB_ERR_NONE;
 
-  return err;
+  if (err)
+    return err;
+
+  /*
+   * nodesize bounds the per-item traversal loops via check_btrfs_header().
+   * Reject implausible values here so that bound is meaningful: it must be at
+   * least large enough for a header plus one item and no larger than the
+   * format's maximum, and (like every btrfs metadata block) a power of two.
+   */
+  {
+    grub_uint32_t nodesize = grub_le_to_cpu32 (sb->nodesize);
+
+    if (nodesize < sizeof (struct btrfs_header) + sizeof (struct grub_btrfs_leaf_node)
+	|| nodesize > GRUB_BTRFS_MAX_NODE_SIZE
+	|| (nodesize & (nodesize - 1)) != 0)
+      return grub_error (GRUB_ERR_BAD_FS, "invalid btrfs nodesize");
+  }
+
+  return GRUB_ERR_NONE;
 }
 
 static int
@@ -335,17 +389,42 @@ static grub_err_t
 check_btrfs_header (struct grub_btrfs_data *data, struct btrfs_header *header,
                     grub_disk_addr_t addr)
 {
+  const void *fsid = data->sblock.uuid;
+
   if (grub_le_to_cpu64 (header->bytenr) != addr)
     {
       grub_dprintf ("btrfs", "btrfs_header.bytenr is not equal node addr\n");
       return grub_error (GRUB_ERR_BAD_FS,
 			 "header bytenr is not equal node addr");
     }
-  if (grub_memcmp (data->sblock.uuid, header->uuid, sizeof(grub_btrfs_uuid_t)))
+
+  /*
+   * With the METADATA_UUID feature the superblock fsid can be changed
+   * without rewriting the tree blocks, which keep the original uuid.
+   */
+  if (grub_le_to_cpu64 (data->sblock.incompat_flags)
+      & GRUB_BTRFS_FEATURE_INCOMPAT_METADATA_UUID)
+    fsid = data->sblock.metadata_uuid;
+
+  if (grub_memcmp (fsid, header->uuid, sizeof(grub_btrfs_uuid_t)))
     {
       grub_dprintf ("btrfs", "btrfs_header.uuid doesn't match sblock uuid\n");
       return grub_error (GRUB_ERR_BAD_FS,
 			 "header uuid doesn't match sblock uuid");
+    }
+  /*
+   * Bound nitems so the per-item traversal loops cannot be driven billions of
+   * times by a crafted node.  Every item lives, after the header, inside the
+   * single nodesize-byte block (validated in read_sblock); the smallest item
+   * is a leaf-node entry, so this is the tightest limit that never rejects a
+   * valid node of either kind.
+   */
+  if (grub_le_to_cpu32 (header->nitems)
+      > (grub_le_to_cpu32 (data->sblock.nodesize) - sizeof (struct btrfs_header))
+	/ sizeof (struct grub_btrfs_leaf_node))
+    {
+      grub_dprintf ("btrfs", "btrfs_header.nitems is implausibly large\n");
+      return grub_error (GRUB_ERR_BAD_FS, "btrfs node has too many items");
     }
   return GRUB_ERR_NONE;
 }
@@ -394,28 +473,51 @@ next (struct grub_btrfs_data *data,
     }
   if (desc->depth == 0)
     return 0;
-  while (!desc->data[desc->depth - 1].leaf)
-    {
-      struct grub_btrfs_internal_node node;
-      struct btrfs_header head;
+  {
+    /*
+     * Descending into the next leaf: the node level must strictly decrease at
+     * each step, exactly as in lower_bound().  Without this an internal node
+     * whose child pointer refers back to itself (check_btrfs_header() only
+     * validates bytenr/uuid/nitems, not the level, and checksums are not
+     * verified) would loop here forever, growing the descriptor until it
+     * overflows.  A valid descent is at most GRUB_BTRFS_MAX_LEVEL deep.
+     */
+    unsigned prev_level = GRUB_BTRFS_MAX_LEVEL;
 
-      err = grub_btrfs_read_logical (data, desc->data[desc->depth - 1].iter
-				     * sizeof (node)
-				     + sizeof (struct btrfs_header)
-				     + desc->data[desc->depth - 1].addr,
-				     &node, sizeof (node), 0);
-      if (err)
-	return -err;
+    while (!desc->data[desc->depth - 1].leaf)
+      {
+	struct grub_btrfs_internal_node node;
+	struct btrfs_header head;
 
-      err = grub_btrfs_read_logical (data, grub_le_to_cpu64 (node.addr),
-				     &head, sizeof (head), 0);
-      if (err)
-	return -err;
-      check_btrfs_header (data, &head, grub_le_to_cpu64 (node.addr));
+	err = grub_btrfs_read_logical (data, desc->data[desc->depth - 1].iter
+				       * sizeof (node)
+				       + sizeof (struct btrfs_header)
+				       + desc->data[desc->depth - 1].addr,
+				       &node, sizeof (node), 0);
+	if (err)
+	  return -err;
 
-      save_ref (desc, grub_le_to_cpu64 (node.addr), 0,
-		grub_le_to_cpu32 (head.nitems), !head.level);
-    }
+	err = grub_btrfs_read_logical (data, grub_le_to_cpu64 (node.addr),
+				       &head, sizeof (head), 0);
+	if (err)
+	  return -err;
+	err = check_btrfs_header (data, &head, grub_le_to_cpu64 (node.addr));
+	if (err)
+	  return -err;
+
+	if (head.level >= prev_level)
+	  {
+	    grub_error (GRUB_ERR_BAD_FS, "btrfs node level does not decrease");
+	    return -GRUB_ERR_BAD_FS;
+	  }
+	prev_level = head.level;
+
+	err = save_ref (desc, grub_le_to_cpu64 (node.addr), 0,
+			grub_le_to_cpu32 (head.nitems), !head.level);
+	if (err)
+	  return -err;
+      }
+  }
   err = grub_btrfs_read_logical (data, desc->data[desc->depth - 1].iter
 				 * sizeof (leaf)
 				 + sizeof (struct btrfs_header)
@@ -423,6 +525,20 @@ next (struct grub_btrfs_data *data,
 				 sizeof (leaf), 0);
   if (err)
     return -err;
+
+  /*
+   * An in-order walk must produce strictly increasing keys.  If it does not,
+   * the tree is cyclic (node pointers reuse an already-visited block); stop
+   * rather than loop forever emitting the same entries.
+   */
+  if (desc->have_last_key && key_cmp (&leaf.key, &desc->last_key) <= 0)
+    {
+      grub_error (GRUB_ERR_BAD_FS, "btrfs tree keys are not increasing");
+      return -GRUB_ERR_BAD_FS;
+    }
+  desc->last_key = leaf.key;
+  desc->have_last_key = 1;
+
   *outsize = grub_le_to_cpu32 (leaf.size);
   *outaddr = desc->data[desc->depth - 1].addr + sizeof (struct btrfs_header)
     + grub_le_to_cpu32 (leaf.offset);
@@ -441,11 +557,19 @@ lower_bound (struct grub_btrfs_data *data,
 {
   grub_disk_addr_t addr = grub_le_to_cpu64 (root);
   int depth = -1;
+  /*
+   * Level of the node visited in the previous descent step.  The B-tree is
+   * walked from the root towards the leaves, so each node's level must be
+   * strictly smaller than its parent's.  Initialised one above the maximum
+   * valid level so the first (root) node is only required to be in range.
+   */
+  unsigned prev_level = GRUB_BTRFS_MAX_LEVEL;
 
   if (desc)
     {
       desc->allocated = 16;
       desc->depth = 0;
+      desc->have_last_key = 0;
       desc->data = grub_calloc (desc->allocated, sizeof (desc->data[0]));
       if (!desc->data)
 	return grub_errno;
@@ -473,13 +597,38 @@ lower_bound (struct grub_btrfs_data *data,
 				     recursion_depth + 1);
       if (err)
 	return err;
-      check_btrfs_header (data, &head, addr);
+      err = check_btrfs_header (data, &head, addr);
+      if (err)
+	return err;
+
+      /*
+       * Enforce that the level strictly decreases as we descend.  This both
+       * rejects an out-of-range root level and breaks cycles: a node whose
+       * child pointer refers back to itself or to an ancestor would otherwise
+       * make this loop (via "goto reiter") run forever, since on-disk
+       * checksums are not verified and check_btrfs_header() does not validate
+       * the level.  A valid tree descends at most GRUB_BTRFS_MAX_LEVEL times.
+       */
+      if (head.level >= prev_level)
+	return grub_error (GRUB_ERR_BAD_FS,
+			   "btrfs node level does not decrease");
+      prev_level = head.level;
+
       addr += sizeof (head);
       if (head.level)
 	{
 	  unsigned i;
 	  struct grub_btrfs_internal_node node, node_last;
 	  int have_last = 0;
+	  /*
+	   * Items within a node are stored in strictly increasing key order.
+	   * Enforcing that rejects crafted nodes whose disordered keys would
+	   * otherwise force this search to scan all nitems entries on every
+	   * call (a per-lookup cost an attacker can multiply by the number of
+	   * lookups), and it lets the ordered search below terminate early.
+	   */
+	  struct grub_btrfs_key prev_key;
+	  int have_prev = 0;
 	  grub_memset (&node_last, 0, sizeof (node_last));
 	  for (i = 0; i < grub_le_to_cpu32 (head.nitems); i++)
 	    {
@@ -488,6 +637,12 @@ lower_bound (struct grub_btrfs_data *data,
 					     recursion_depth + 1);
 	      if (err)
 		return err;
+
+	      if (have_prev && key_cmp (&node.key, &prev_key) <= 0)
+		return grub_error (GRUB_ERR_BAD_FS,
+				   "btrfs node keys are not increasing");
+	      prev_key = node.key;
+	      have_prev = 1;
 
 	      grub_dprintf ("btrfs",
 			    "internal node (depth %d) %" PRIxGRUB_UINT64_T
@@ -534,6 +689,9 @@ lower_bound (struct grub_btrfs_data *data,
 	unsigned i;
 	struct grub_btrfs_leaf_node leaf, leaf_last;
 	int have_last = 0;
+	/* As above: leaf items are stored in strictly increasing key order. */
+	struct grub_btrfs_key prev_key;
+	int have_prev = 0;
 	for (i = 0; i < grub_le_to_cpu32 (head.nitems); i++)
 	  {
 	    err = grub_btrfs_read_logical (data, addr + i * sizeof (leaf),
@@ -541,6 +699,12 @@ lower_bound (struct grub_btrfs_data *data,
 					   recursion_depth + 1);
 	    if (err)
 	      return err;
+
+	    if (have_prev && key_cmp (&leaf.key, &prev_key) <= 0)
+	      return grub_error (GRUB_ERR_BAD_FS,
+				 "btrfs node keys are not increasing");
+	    prev_key = leaf.key;
+	    have_prev = 1;
 
 	    grub_dprintf ("btrfs",
 			  "leaf (depth %d) %" PRIxGRUB_UINT64_T
@@ -967,11 +1131,15 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 
       /*
        * The space being allocated for a chunk should at least be able to
-       * contain one chunk item.
+       * contain one chunk item.  It is a single item stored in a chunk-tree
+       * leaf, so it also cannot be larger than a node; bounding it here stops
+       * a crafted size from driving a multi-gigabyte allocation and read loop
+       * (a denial-of-service hang) in the recursive read_logical() below.
        */
-      if (chsize < sizeof (struct grub_btrfs_chunk_item))
+      if (chsize < sizeof (struct grub_btrfs_chunk_item)
+	  || chsize > grub_le_to_cpu32 (data->sblock.nodesize))
        {
-         grub_dprintf ("btrfs", "chunk-size too small\n");
+         grub_dprintf ("btrfs", "invalid chunk size\n");
          return grub_error (GRUB_ERR_BAD_FS,
                             "got an invalid chunk size");
        }
@@ -2323,6 +2491,18 @@ grub_btrfs_dir (grub_device_t device, const char *path,
 	  r = 0;
 	  break;
 	}
+      /*
+       * elemsize is the directory item's data length taken from the leaf and
+       * is attacker-controlled.  A single item cannot be larger than a node;
+       * reject oversized values so the per-entry loop below (one read_inode
+       * per contained dir entry) and the read into direl stay bounded.
+       */
+      if (elemsize > grub_le_to_cpu32 (data->sblock.nodesize))
+	{
+	  grub_error (GRUB_ERR_BAD_FS, "btrfs directory item too large");
+	  r = -grub_errno;
+	  break;
+	}
       if (elemsize > allocated)
 	{
 	  if (grub_mul (2, elemsize, &allocated) ||
@@ -3191,6 +3371,15 @@ static grub_extcmd_t cmd_get_default_subvol;
 
 GRUB_MOD_INIT (btrfs)
 {
+  /* These fields must land at their on-disk superblock offsets. */
+  COMPILE_TIME_ASSERT (__builtin_offsetof (struct grub_btrfs_superblock,
+					   nodesize) == 0x94);
+  COMPILE_TIME_ASSERT (__builtin_offsetof (struct grub_btrfs_superblock,
+					   incompat_flags) == 0xbc);
+  COMPILE_TIME_ASSERT (__builtin_offsetof (struct grub_btrfs_superblock,
+					   metadata_uuid) == 0x23b);
+  COMPILE_TIME_ASSERT (__builtin_offsetof (struct grub_btrfs_superblock,
+					   bootstrap_mapping) == 0x32b);
   grub_btrfs_fs.mod = mod;
   grub_fs_register (&grub_btrfs_fs);
   cmd_info = grub_register_command ("btrfs-info",
