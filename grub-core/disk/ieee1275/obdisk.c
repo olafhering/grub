@@ -390,7 +390,10 @@ canonicalise_disk (const char *devname)
   parent = get_parent_devname (canon);
 
   if (parent == NULL)
-    return NULL;
+    {
+      grub_free (canon);
+      return NULL;
+    }
 
   op = open_parent (parent);
 
@@ -441,6 +444,7 @@ canonicalise_disk (const char *devname)
            * containing a drive that isn't installed in the system.
            */
           grub_free (parent);
+          grub_free (canon);
           return NULL;
         }
 
@@ -450,6 +454,7 @@ canonicalise_disk (const char *devname)
 	{
 	  grub_free (real_unit_address);
 	  grub_free (parent);
+	  grub_free (canon);
 	  grub_error (GRUB_ERR_OUT_OF_RANGE, N_("overflow detected while obtaining size of canonical name"));
 	  grub_print_error ();
 	  return NULL;
@@ -460,6 +465,7 @@ canonicalise_disk (const char *devname)
 	{
 	  grub_free (real_unit_address);
 	  grub_free (parent);
+	  grub_free (canon);
 	  grub_print_error ();
 	  return NULL;
 	}
