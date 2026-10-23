@@ -717,7 +717,7 @@ grub_obdisk_close (grub_disk_t disk)
   if (dev != NULL && dev->dirty != 0)
     close_disk (dev);
 
-  grub_memset (disk, 0, sizeof (*disk));
+  disk->data = NULL;
 }
 
 static void
