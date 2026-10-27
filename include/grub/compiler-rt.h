@@ -101,7 +101,7 @@ EXPORT_FUNC (__aeabi_memcpy4) (void *dest, const void *src, grub_size_t n);
 void *
 EXPORT_FUNC (__aeabi_memcpy8) (void *dest, const void *src, grub_size_t n);
 void *
-EXPORT_FUNC(__aeabi_memset) (void *s, int c, grub_size_t n);
+EXPORT_FUNC(__aeabi_memset) (void *s, grub_size_t n, int c);
 void EXPORT_FUNC(__aeabi_memclr) (void *s, grub_size_t n);
 void EXPORT_FUNC(__aeabi_memclr4) (void *s, grub_size_t n);
 void EXPORT_FUNC(__aeabi_memclr8) (void *s, grub_size_t n);

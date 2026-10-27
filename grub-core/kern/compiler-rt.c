@@ -385,8 +385,12 @@ void *__aeabi_memcpy4 (void *dest, const void *src, grub_size_t n)
   __attribute__ ((alias ("memcpy")));
 void *__aeabi_memcpy8 (void *dest, const void *src, grub_size_t n)
   __attribute__ ((alias ("memcpy")));
-void *__aeabi_memset (void *s, int c, grub_size_t n)
-  __attribute__ ((alias ("memset")));
+
+void *
+__aeabi_memset (void *s, grub_size_t n, int c)
+{
+  return grub_memset (s, c, n);
+}
 
 void
 __aeabi_memclr (void *s, grub_size_t n)

@@ -132,7 +132,7 @@ EXPORT_FUNC (__aeabi_memcpy8) (void *dest, const void *src, grub_size_t n);
 
 #ifdef HAVE___AEABI_MEMSET
 void *
-EXPORT_FUNC(__aeabi_memset) (void *s, int c, grub_size_t n);
+EXPORT_FUNC(__aeabi_memset) (void *s, grub_size_t n, int c);
 #endif
 
 #ifdef HAVE___AEABI_MEMCLR
