@@ -40,6 +40,7 @@
 #include <grub/fshelp.h>
 #include <grub/i18n.h>
 #include <grub/lockdown.h>
+#include <grub/safemath.h>
 
 GRUB_MOD_LICENSE ("GPLv3+");
 
@@ -668,9 +669,18 @@ grub_reiserfs_read_symlink (grub_fshelp_node_t node)
 {
   char *symlink_buffer = 0;
   grub_size_t len = node->size;
+  grub_size_t sz;
   grub_ssize_t ret;
 
-  symlink_buffer = grub_malloc (len + 1);
+  /* NODE->SIZE is 64 bits wide and comes from the disk; make sure that it
+     fits in grub_size_t and that adding the terminator does not wrap.  */
+  if (node->size != len || grub_add (len, 1, &sz))
+    {
+      grub_error (GRUB_ERR_OUT_OF_RANGE, N_("symlink size overflow"));
+      return 0;
+    }
+
+  symlink_buffer = grub_malloc (sz);
   if (! symlink_buffer)
     return 0;
 
