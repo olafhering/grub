@@ -102,6 +102,12 @@ grub_term_color_state;
 #define GRUB_TERM_NO_EDIT	        (1 << 1)
 /* Set when the terminal cannot do fancy things.  */
 #define GRUB_TERM_DUMB		        (1 << 2)
+/* Visible output has initialized this terminal.  */
+#define GRUB_TERM_OUTPUT_ACTIVE		(1 << 8)
+/* Clear when the terminal is prepared for visible output.  */
+#define GRUB_TERM_CLEAR_PENDING		(1 << 9)
+/* Defer clearing an inactive terminal until visible output.  */
+#define GRUB_TERM_DEFER_CLEAR		(1 << 10)
 /* Which encoding does terminal expect stream to be.  */
 #define GRUB_TERM_CODE_TYPE_SHIFT       3
 #define GRUB_TERM_CODE_TYPE_MASK	        (7 << GRUB_TERM_CODE_TYPE_SHIFT)
@@ -332,6 +338,7 @@ int EXPORT_FUNC(grub_getkey_noblock) (void);
 int EXPORT_FUNC(grub_getkeystatus) (void);
 int EXPORT_FUNC(grub_key_is_interrupt) (int key);
 void grub_cls (void);
+void grub_cls_deferred (void);
 void EXPORT_FUNC(grub_refresh) (void);
 void grub_puts_terminal (const char *str, struct grub_term_output *term);
 struct grub_term_coordinate *grub_term_save_pos (void);

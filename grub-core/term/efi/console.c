@@ -137,6 +137,19 @@ grub_console_setcursor (struct grub_term_output *term __attribute__ ((unused)),
   o->enable_cursor (o, on);
 }
 
+static void
+grub_console_clear (void)
+{
+  grub_efi_simple_text_output_interface_t *o;
+  grub_efi_int32_t orig_attr;
+
+  o = grub_efi_system_table->con_out;
+  orig_attr = o->mode->attribute;
+  o->set_attributes (o, GRUB_EFI_BACKGROUND_BLACK);
+  o->clear_screen (o);
+  o->set_attributes (o, orig_attr);
+}
+
 static grub_err_t
 grub_prepare_for_text_output (struct grub_term_output *term)
 {
@@ -146,11 +159,21 @@ grub_prepare_for_text_output (struct grub_term_output *term)
   if (text_mode != GRUB_TEXT_MODE_UNDEFINED)
     return text_mode ? GRUB_ERR_NONE : GRUB_ERR_BAD_DEVICE;
 
+  text_mode = GRUB_TEXT_MODE_AVAILABLE;
+  term->flags |= GRUB_TERM_OUTPUT_ACTIVE;
   if (cursor_mode != GRUB_CURSOR_MODE_UNDEFINED)
     grub_console_setcursor (term, cursor_mode);
   if (text_colorstate != GRUB_TERM_COLOR_UNDEFINED)
     grub_console_setcolorstate (term, text_colorstate);
-  text_mode = GRUB_TEXT_MODE_AVAILABLE;
+  cursor_mode = GRUB_CURSOR_MODE_UNDEFINED;
+  text_colorstate = GRUB_TERM_COLOR_UNDEFINED;
+
+  if (term->flags & GRUB_TERM_CLEAR_PENDING)
+    {
+      term->flags &= ~GRUB_TERM_CLEAR_PENDING;
+      grub_console_clear ();
+    }
+
   return GRUB_ERR_NONE;
 }
 
@@ -422,24 +445,20 @@ grub_console_gotoxy (struct grub_term_output *term,
 }
 
 static void
-grub_console_cls (struct grub_term_output *term __attribute__ ((unused)))
+grub_console_cls (struct grub_term_output *term)
 {
-  grub_efi_simple_text_output_interface_t *o;
-  grub_efi_int32_t orig_attr;
-
+  term->flags &= ~GRUB_TERM_CLEAR_PENDING;
   if (grub_prepare_for_text_output (term) != GRUB_ERR_NONE)
     return;
 
-  o = grub_efi_system_table->con_out;
-  orig_attr = o->mode->attribute;
-  o->set_attributes (o, GRUB_EFI_BACKGROUND_BLACK);
-  o->clear_screen (o);
-  o->set_attributes (o, orig_attr);
+  grub_console_clear ();
 }
 
 static grub_err_t
 grub_efi_console_output_fini (struct grub_term_output *term)
 {
+  term->flags &= ~(GRUB_TERM_OUTPUT_ACTIVE | GRUB_TERM_CLEAR_PENDING);
+
   if (text_mode != GRUB_TEXT_MODE_AVAILABLE)
     return 0;
 
@@ -467,7 +486,7 @@ static struct grub_term_output grub_console_term_output =
     .cls = grub_console_cls,
     .setcolorstate = grub_console_setcolorstate,
     .setcursor = grub_console_setcursor,
-    .flags = GRUB_TERM_CODE_TYPE_VISUAL_GLYPHS,
+    .flags = GRUB_TERM_CODE_TYPE_VISUAL_GLYPHS | GRUB_TERM_DEFER_CLEAR,
     .progress_update_divisor = GRUB_PROGRESS_FAST
   };
 
