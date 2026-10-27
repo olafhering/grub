@@ -115,8 +115,7 @@ decomp_block (struct grub_ntfs_comp *cc, grub_uint8_t *dest)
 
 		  if (!copied)
 		    {
-		      grub_error (GRUB_ERR_BAD_FS, "nontext window empty");
-		      return 0;
+		      return grub_error (GRUB_ERR_BAD_FS, "nontext window empty");
 		    }
 
 		  for (i = copied - 1, lmask = 0xFFF, dshift = 12; i >= 0x10;
