@@ -35,6 +35,7 @@
 #include <grub/types.h>
 #include <grub/fshelp.h>
 #include <grub/lockdown.h>
+#include <grub/safemath.h>
 
 GRUB_MOD_LICENSE ("GPLv3+");
 
@@ -875,6 +876,7 @@ grub_nilfs2_read_symlink (grub_fshelp_node_t node)
 {
   char *symlink;
   struct grub_fshelp_node *diro = node;
+  grub_size_t sz;
 
   if (!diro->inode_read)
     {
@@ -883,19 +885,24 @@ grub_nilfs2_read_symlink (grub_fshelp_node_t node)
 	return 0;
     }
 
-  symlink = grub_malloc (grub_le_to_cpu64 (diro->inode.i_size) + 1);
+  if (grub_add (grub_le_to_cpu64 (diro->inode.i_size), 1, &sz))
+    {
+      grub_error (GRUB_ERR_OUT_OF_RANGE, N_("overflow is detected"));
+      return NULL;
+    }
+
+  symlink = grub_malloc (sz);
   if (!symlink)
     return 0;
 
-  grub_nilfs2_read_file (diro, 0, 0, 0,
-			 grub_le_to_cpu64 (diro->inode.i_size), symlink);
+  grub_nilfs2_read_file (diro, 0, 0, 0, sz - 1, symlink);
   if (grub_errno)
     {
       grub_free (symlink);
       return 0;
     }
 
-  symlink[grub_le_to_cpu64 (diro->inode.i_size)] = '\0';
+  symlink[sz - 1] = '\0';
   return symlink;
 }
 
