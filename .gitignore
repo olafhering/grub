@@ -314,6 +314,7 @@ widthspec.bin
 /stamp-h
 /stamp-h.in
 /stamp-h1
+/strndup_unit_test
 /syslinux_test
 /tar_test
 /test_sha512sum

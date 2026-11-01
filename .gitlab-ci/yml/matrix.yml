@@ -103,6 +103,7 @@
           - reiserfs_test
           - romfs_test
           - squashfs_test
+          - strndup_unit_test
           - syslinux_test
           - tar_test
           - tpcm_unit_test
