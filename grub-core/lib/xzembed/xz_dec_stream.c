@@ -171,14 +171,18 @@ struct xz_dec {
 };
 
 /*
- * Fill s->temp by copying data starting from b->in[b->in_pos]. Caller
- * must have set s->temp.pos to indicate how much data we are supposed
- * to copy into s->temp.buf. Return true once s->temp.pos has reached
- * s->temp.size.
+ * Fill s->temp from b->in[b->in_pos]. Returns XZ_STREAM_END once s->temp is
+ * full, XZ_OK if more input is needed, XZ_DATA_ERROR if the setup is bogus.
  */
-static bool fill_temp(struct xz_dec *s, struct xz_buf *b)
+static enum xz_ret fill_temp(struct xz_dec *s, struct xz_buf *b)
 {
-	size_t copy_size = min_t(size_t,
+	size_t copy_size;
+
+	/* Defence in depth: a bogus pair would make the memcpy() below OOB. */
+	if (s->temp.size > sizeof (s->temp.buf) || s->temp.pos > s->temp.size)
+		return XZ_DATA_ERROR;
+
+	copy_size = min_t(size_t,
 			b->in_size - b->in_pos, s->temp.size - s->temp.pos);
 
 	memcpy(s->temp.buf + s->temp.pos, b->in + b->in_pos, copy_size);
@@ -187,10 +191,10 @@ static bool fill_temp(struct xz_dec *s, struct xz_buf *b)
 
 	if (s->temp.pos == s->temp.size) {
 		s->temp.pos = 0;
-		return true;
+		return XZ_STREAM_END;
 	}
 
-	return false;
+	return XZ_OK;
 }
 
 /* Decode a variable-length integer (little-endian base-128 encoding) */
@@ -778,8 +782,9 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 			 * simple. Similar approach is used in many places
 			 * in this file.
 			 */
-			if (!fill_temp(s, b))
-				return XZ_OK;
+			ret = fill_temp(s, b);
+			if (ret != XZ_STREAM_END)
+				return ret;
 
 			ret = dec_stream_header(s);
 			if (ret != XZ_OK)
@@ -813,8 +818,9 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 
 			/* FALLTHROUGH */
 		case SEQ_BLOCK_HEADER:
-			if (!fill_temp(s, b))
-				return XZ_OK;
+			ret = fill_temp(s, b);
+			if (ret != XZ_STREAM_END)
+				return ret;
 
 			ret = dec_block_header(s);
 			if (ret != XZ_OK)
@@ -910,8 +916,9 @@ static enum xz_ret dec_main(struct xz_dec *s, struct xz_buf *b)
 
 			/* FALLTHROUGH */
 		case SEQ_STREAM_FOOTER:
-			if (!fill_temp(s, b))
-				return XZ_OK;
+			ret = fill_temp(s, b);
+			if (ret != XZ_STREAM_END)
+				return ret;
 
 			return dec_stream_footer(s);
 		}
