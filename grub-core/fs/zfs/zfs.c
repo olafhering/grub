@@ -2536,13 +2536,17 @@ fzap_iterate (dnode_end_t * zap_dnode, zap_phys_t * zap,
 	  struct zap_leaf_entry *le;
 	  char *val;
 	  grub_size_t val_length;
+	  grub_uint16_t name_length, value_length;
 	  le = ZAP_LEAF_ENTRY (l, blksft, chunk);
 
 	  /* Verify the chunk entry */
 	  if (le->le_type != ZAP_CHUNK_ENTRY)
 	    continue;
 
-	  if (grub_mul (grub_zfs_to_cpu16 (le->le_name_length, endian), name_elem_length, &sz) ||
+	  name_length = grub_zfs_to_cpu16 (le->le_name_length, endian);
+	  value_length = grub_zfs_to_cpu16 (le->le_value_length, endian);
+
+	  if (grub_mul (name_length, name_elem_length, &sz) ||
 	      grub_add (sz, 1, &sz))
 	    {
 	      grub_error (GRUB_ERR_OUT_OF_RANGE, N_("buffer size overflow"));
@@ -2558,18 +2562,21 @@ fzap_iterate (dnode_end_t * zap_dnode, zap_phys_t * zap,
 	  if (zap_leaf_array_get (l, endian, blksft,
 				  grub_zfs_to_cpu16 (le->le_name_chunk,
 						     endian),
-				  grub_zfs_to_cpu16 (le->le_name_length,
-						     endian)
-				  * name_elem_length, buf))
+				  sz - 1, buf))
 	    {
 	      grub_free (buf);
 	      continue;
 	    }
-	  buf[le->le_name_length * name_elem_length] = 0;
+	  buf[sz - 1] = 0;
 
-	  val_length = ((int) le->le_value_length
-			* (int) le->le_int_size);
-	  val = grub_malloc (grub_zfs_to_cpu16 (val_length, endian));
+	  if (grub_mul (value_length, le->le_int_size, &val_length))
+	    {
+	      grub_error (GRUB_ERR_OUT_OF_RANGE, N_("buffer size overflow"));
+	      grub_free (l);
+	      grub_free (buf);
+	      return grub_errno;
+	    }
+	  val = grub_malloc (val_length);
 	  if (!val)
 	    {
 	      grub_free (l);
@@ -2586,10 +2593,12 @@ fzap_iterate (dnode_end_t * zap_dnode, zap_phys_t * zap,
 	      continue;
 	    }
 
-	  if (hook (buf, le->le_name_length,
-		    val, le->le_value_length, le->le_int_size, hook_data))
+	  if (hook (buf, name_length,
+		    val, value_length, le->le_int_size, hook_data))
 	    {
 	      grub_free (l);
+	      grub_free (buf);
+	      grub_free (val);
 	      return 1;
 	    }
 	  grub_free (buf);
