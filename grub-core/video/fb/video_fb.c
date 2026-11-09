@@ -482,10 +482,10 @@ grub_video_fb_set_viewport (unsigned int x, unsigned int y,
       height = 0;
     }
 
-  if (x + width > framebuffer.render_target->mode_info.width)
+  if (width > framebuffer.render_target->mode_info.width - x)
     width = framebuffer.render_target->mode_info.width - x;
 
-  if (y + height > framebuffer.render_target->mode_info.height)
+  if (height > framebuffer.render_target->mode_info.height - y)
     height = framebuffer.render_target->mode_info.height - y;
 
   framebuffer.render_target->viewport.x = x;
@@ -530,10 +530,10 @@ grub_video_fb_set_region (unsigned int x, unsigned int y,
       height = 0;
     }
 
-  if (x + width > framebuffer.render_target->mode_info.width)
+  if (width > framebuffer.render_target->mode_info.width - x)
     width = framebuffer.render_target->mode_info.width - x;
 
-  if (y + height > framebuffer.render_target->mode_info.height)
+  if (height > framebuffer.render_target->mode_info.height - y)
     height = framebuffer.render_target->mode_info.height - y;
 
   framebuffer.render_target->region.x = x;
