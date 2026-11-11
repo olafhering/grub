@@ -974,13 +974,25 @@ grub_xfs_iterate_dir (grub_fshelp_node_t dir,
 	    if (grub_xfs_get_inode_nextents (&dir->inode) == 1)
 	      {
 		struct grub_xfs_dirblock_tail *tail = grub_xfs_dir_tail (dir->data, dirblock);
+		grub_uint32_t leaf_count = grub_be_to_cpu32 (tail->leaf_count);
+		grub_uint32_t leaf_stale = grub_be_to_cpu32 (tail->leaf_stale);
 
 		end = (char *) tail;
 
-		/* Subtract the space used by leaf nodes. */
-		end -= grub_be_to_cpu32 (tail->leaf_count) * sizeof (struct grub_xfs_dir_leaf_entry);
+		if (leaf_stale > leaf_count ||
+		    leaf_count > (grub_size_t) (end - (char *) direntry) /
+				 sizeof (struct grub_xfs_dir_leaf_entry))
+		  {
+		    grub_error (GRUB_ERR_BAD_FS,
+				"invalid XFS directory leaf count");
+		    grub_free (dirblock);
+		    return 0;
+		  }
 
-		entries = grub_be_to_cpu32 (tail->leaf_count) - grub_be_to_cpu32 (tail->leaf_stale);
+		/* Subtract the space used by leaf nodes. */
+		end -= leaf_count * sizeof (struct grub_xfs_dir_leaf_entry);
+
+		entries = leaf_count - leaf_stale;
 
 		if (!entries)
 		  continue;
