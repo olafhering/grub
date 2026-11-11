@@ -577,7 +577,9 @@ grub_nvme_open (const char *name, grub_disk_t disk)
 	  return grub_error (GRUB_ERR_UNKNOWN_DEVICE, "unknown NVMe namespace");
 
 	disk->total_sectors = dev->total_sectors;
-	grub_disk_set_max_agglomerate (disk, 512);
+
+	grub_disk_set_max_agglomerate (disk, 512 >> (GRUB_DISK_CACHE_BITS + GRUB_DISK_SECTOR_BITS
+						      - dev->log_sector_size));
 
 	disk->log_sector_size = dev->log_sector_size;
 	disk->id = (devnum << 8) | namespace;
