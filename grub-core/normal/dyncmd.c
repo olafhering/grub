@@ -122,6 +122,8 @@ read_command_list (const char *prefix)
 			last->next = ptr->next;
 		      else
 			grub_command_list = ptr->next;
+                     if (ptr->next)
+                       ptr->next->prev = last ? &last->next : &grub_command_list;
 		      grub_free (ptr->data); /* extcmd struct */
 		      grub_free (ptr);
 		    }
