@@ -228,7 +228,7 @@ grub_efi_get_variable_with_attributes (const char *var,
 
   grub_utf8_to_utf16_alloc (var, &var16, NULL);
   if (var16 == NULL)
-    return grub_errno;
+    return GRUB_EFI_OUT_OF_RESOURCES;
 
   r = grub_efi_system_table->runtime_services;
 
