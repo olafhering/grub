@@ -667,15 +667,17 @@ grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
   else if (node->inode.format == XFS_INODE_FORMAT_EXT)
     {
       grub_addr_t exts_end = 0;
-      grub_addr_t data_end = 0;
+      grub_addr_t node_end = 0;
 
       nrec = grub_xfs_get_inode_nextents (&node->inode);
       exts = (struct grub_xfs_extent *) grub_xfs_inode_data(&node->inode);
 
+      /* The extents must stay inside this node.  */
       if (grub_mul (sizeof (struct grub_xfs_extent), nrec, &exts_end) ||
-	  grub_add ((grub_addr_t) node->data, exts_end, &exts_end) ||
-	  grub_add ((grub_addr_t) node->data, node->data->data_size, &data_end) ||
-	  exts_end > data_end)
+	  grub_add ((grub_addr_t) exts, exts_end, &exts_end) ||
+	  grub_add ((grub_addr_t) node, grub_xfs_fshelp_size (node->data),
+		    &node_end) ||
+	  exts_end > node_end)
 	{
 	  grub_error (GRUB_ERR_BAD_FS, "invalid number of XFS extents");
 	  return 0;
