@@ -1070,6 +1070,7 @@ static struct grub_xfs_data *
 grub_xfs_mount (grub_disk_t disk)
 {
   struct grub_xfs_data *data = 0;
+  struct grub_xfs_data *tmp;
   grub_size_t sz;
 
   data = grub_zalloc (sizeof (struct grub_xfs_data));
@@ -1094,10 +1095,13 @@ grub_xfs_mount (grub_disk_t disk)
       sizeof (struct grub_xfs_data) - sizeof (struct grub_xfs_inode) + 1, &sz))
     goto fail;
 
-  data = grub_realloc (data, sz);
+  /* Keep the old pointer so it can be freed if realloc fails.  */
+  tmp = grub_realloc (data, sz);
 
-  if (! data)
+  if (! tmp)
     goto fail;
+
+  data = tmp;
 
   data->data_size = sz;
   data->diropen.data = data;
