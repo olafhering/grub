@@ -334,7 +334,7 @@ static int grub_xfs_sb_valid(struct grub_xfs_data *data)
 	}
       if (data->sblock.version & grub_cpu_to_be16_compile_time(~XFS_SB_VERSION_BITS_SUPPORTED) ||
 	  (data->sblock.version & grub_cpu_to_be16_compile_time(XFS_SB_VERSION_MOREBITSBIT) &&
-	   data->sblock.features2 & grub_cpu_to_be16_compile_time(~XFS_SB_VERSION2_BITS_SUPPORTED)))
+	   data->sblock.features2 & grub_cpu_to_be32_compile_time(~XFS_SB_VERSION2_BITS_SUPPORTED)))
 	{
 	  grub_error (GRUB_ERR_BAD_FS, "XFS filesystem has unsupported version "
 		      "bits");
