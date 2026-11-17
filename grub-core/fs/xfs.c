@@ -582,6 +582,21 @@ grub_xfs_get_inode_nextents (struct grub_xfs_inode *inode)
 	  grub_be_to_cpu32 (inode->nextents);
 }
 
+/* Check that NREC keys, and the pointers behind them, fit before LIMIT.  */
+static int
+grub_xfs_btree_fits (const char *keys, grub_uint64_t nrec, int recoffset,
+		     grub_addr_t limit)
+{
+  grub_addr_t end;
+
+  if (recoffset < 0 || nrec > (grub_uint64_t) recoffset ||
+      grub_mul (2 * sizeof (grub_uint64_t), (grub_size_t) recoffset, &end) ||
+      grub_add ((grub_addr_t) keys, end, &end) ||
+      end > limit)
+    return 0;
+  return 1;
+}
+
 static grub_disk_addr_t
 grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
 {
@@ -609,20 +624,20 @@ grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
 	recoffset = (grub_xfs_inode_size(node->data)
 		     - ((char *) keys - (char *) &node->inode))
 				/ (2 * sizeof (grub_uint64_t));
+
+      /* The root must stay inside the inode.  */
+      if (!grub_xfs_btree_fits (keys, nrec, recoffset,
+				(grub_addr_t) &node->inode
+				+ grub_xfs_inode_size (node->data)))
+	{
+	  grub_error (GRUB_ERR_BAD_FS, "invalid number of XFS root keys");
+	  grub_free (leaf);
+	  return 0;
+	}
+
       do
         {
           grub_uint64_t i;
-	  grub_addr_t keys_end, data_end;
-
-	  if (grub_mul (sizeof (grub_uint64_t), nrec, &keys_end) ||
-	      grub_add ((grub_addr_t) keys, keys_end, &keys_end) ||
-	      grub_add ((grub_addr_t) node->data, node->data->data_size, &data_end) ||
-	      keys_end > data_end)
-	    {
-	      grub_error (GRUB_ERR_BAD_FS, "invalid number of XFS root keys");
-	      grub_free (leaf);
-	      return 0;
-	    }
 
           for (i = 0; i < nrec; i++)
             {
@@ -660,6 +675,15 @@ grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
 	  recoffset = ((node->data->bsize - ((char *) keys
 					     - (char *) leaf))
 		       / (2 * sizeof (grub_uint64_t)));
+
+	  /* The records must stay inside the block.  */
+	  if (!grub_xfs_btree_fits (keys, nrec, recoffset,
+				    (grub_addr_t) leaf + node->data->bsize))
+	    {
+	      grub_free (leaf);
+	      grub_error (GRUB_ERR_BAD_FS, "invalid number of XFS BMAP records");
+	      return 0;
+	    }
 	}
       while (leaf->level);
       exts = (struct grub_xfs_extent *) keys;
