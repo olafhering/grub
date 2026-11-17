@@ -36,6 +36,9 @@ GRUB_MOD_LICENSE ("GPLv3+");
 #define XFS_INODE_FORMAT_EXT	2
 #define XFS_INODE_FORMAT_BTREE	3
 
+/* Generous limit on the depth of the extent btree.  */
+#define XFS_BTREE_MAX_LEVEL	16
+
 /* Superblock version field flags */
 #define XFS_SB_VERSION_NUMBITS		0x000f
 #define	XFS_SB_VERSION_ATTRBIT		0x0010
@@ -610,6 +613,7 @@ grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
       struct grub_xfs_btree_root *root;
       const char *keys;
       int recoffset;
+      grub_uint16_t level;
 
       leaf = grub_malloc (node->data->bsize);
       if (leaf == 0)
@@ -631,6 +635,14 @@ grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
 				+ grub_xfs_inode_size (node->data)))
 	{
 	  grub_error (GRUB_ERR_BAD_FS, "invalid number of XFS root keys");
+	  grub_free (leaf);
+	  return 0;
+	}
+
+      level = grub_be_to_cpu16 (root->level);
+      if (level > XFS_BTREE_MAX_LEVEL)
+	{
+	  grub_error (GRUB_ERR_BAD_FS, "invalid XFS BMAP node level");
 	  grub_free (leaf);
 	  return 0;
 	}
@@ -669,6 +681,15 @@ grub_xfs_read_block (grub_fshelp_node_t node, grub_disk_addr_t fileblock)
               grub_error (GRUB_ERR_BAD_FS, "not a correct XFS BMAP node");
               return 0;
             }
+
+	  /* The level must drop on each step, so the walk terminates.  */
+	  if (grub_be_to_cpu16 (leaf->level) >= level)
+	    {
+	      grub_free (leaf);
+	      grub_error (GRUB_ERR_BAD_FS, "invalid XFS BMAP node level");
+	      return 0;
+	    }
+	  level = grub_be_to_cpu16 (leaf->level);
 
           nrec = grub_be_to_cpu16 (leaf->numrecs);
           keys = grub_xfs_btree_keys(node->data, leaf);
