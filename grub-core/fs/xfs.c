@@ -1022,6 +1022,7 @@ grub_xfs_iterate_dir (grub_fshelp_node_t dir,
 		if (filename + direntry->len + 1 > (char *) end)
 		  {
 		    grub_error (GRUB_ERR_BAD_FS, "invalid XFS directory entry");
+		    grub_free (dirblock);
 		    return 0;
 		  }
 
