@@ -1009,11 +1009,23 @@ grub_xfs_iterate_dir (grub_fshelp_node_t dir,
 		if (grub_get_unaligned16 (freetag) == 0XFFFF)
 		  {
 		    grub_uint8_t *skip = (freetag + sizeof (grub_uint16_t));
+		    grub_uint16_t skiplen = 0;
+
+		    if ((char *) skip + sizeof (grub_uint16_t) <= end)
+		      skiplen = grub_be_to_cpu16 (grub_get_unaligned16 (skip));
+
+		    /* The skip must advance and stay inside the block.  */
+		    if (skiplen < 2 * sizeof (grub_uint16_t) ||
+			skiplen > end - (char *) direntry)
+		      {
+			grub_error (GRUB_ERR_BAD_FS, "invalid XFS directory entry");
+			grub_free (dirblock);
+			return 0;
+		      }
 
 		    /* This entry is not used, go to the next one.  */
 		    direntry = (struct grub_xfs_dir2_entry *)
-				(((char *)direntry) +
-				grub_be_to_cpu16 (grub_get_unaligned16 (skip)));
+				(((char *)direntry) + skiplen);
 
 		    continue;
 		  }
