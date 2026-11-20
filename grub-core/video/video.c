@@ -721,6 +721,7 @@ grub_video_set_mode (const char *modestring,
       for (p = grub_video_adapter_list; p; p = p->next)
 	{
 	  struct grub_video_mode_info mode_info;
+          unsigned int result_flags;
 
 	  grub_memset (&mode_info, 0, sizeof (mode_info));
 
@@ -751,15 +752,15 @@ grub_video_set_mode (const char *modestring,
 	      continue;
 	    }
 
-	  flags = mode_info.mode_type & ~GRUB_VIDEO_MODE_TYPE_DEPTH_MASK;
-	  flags |= (mode_info.bpp << GRUB_VIDEO_MODE_TYPE_DEPTH_POS)
+	  result_flags = mode_info.mode_type & ~GRUB_VIDEO_MODE_TYPE_DEPTH_MASK;
+	  result_flags |= (mode_info.bpp << GRUB_VIDEO_MODE_TYPE_DEPTH_POS)
 	    & GRUB_VIDEO_MODE_TYPE_DEPTH_MASK;
 
 	  /* Check that mode is suitable for upper layer.  */
-	  if ((flags & GRUB_VIDEO_MODE_TYPE_PURE_TEXT)
+	  if ((result_flags & GRUB_VIDEO_MODE_TYPE_PURE_TEXT)
 	      ? (((GRUB_VIDEO_MODE_TYPE_PURE_TEXT & modemask) != 0)
 		 && ((GRUB_VIDEO_MODE_TYPE_PURE_TEXT & modevalue) == 0))
-	      : ((flags & modemask) != modevalue))
+	      : ((result_flags & modemask) != modevalue))
 	    {
 	      p->fini ();
 	      grub_errno = GRUB_ERR_NONE;
