@@ -1578,6 +1578,12 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	  grub_size_t elemsize;
 
 	  grub_free (data->extent);
+	  /*
+	   * Clear the pointer so an error return below does not leave it
+	   * dangling: grub_btrfs_unmount() would free it again, and a retried
+	   * read could reuse it through the cached extent check above.
+	   */
+	  data->extent = NULL;
 	  key_in.object_id = ino;
 	  key_in.type = GRUB_BTRFS_ITEM_TYPE_EXTENT_ITEM;
 	  key_in.offset = grub_cpu_to_le64 (pos);
@@ -1594,8 +1600,8 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	      grub_error (GRUB_ERR_BAD_FS, "extent not found");
 	      return -1;
 	    }
-	  if ((grub_ssize_t) elemsize < ((char *) &data->extent->inl
-					 - (char *) data->extent))
+	  if ((grub_ssize_t) elemsize
+	      < (grub_ssize_t) __builtin_offsetof (struct grub_btrfs_extent_data, inl))
 	    {
 	      grub_error (GRUB_ERR_BAD_FS, "extent descriptor is too short");
 	      return -1;
@@ -1611,7 +1617,12 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	  err = grub_btrfs_read_logical (data, elemaddr, data->extent,
 					 elemsize, 0);
 	  if (err)
-	    return err;
+	    {
+	      /* Do not leave a partly read extent cached for a later read. */
+	      grub_free (data->extent);
+	      data->extent = NULL;
+	      return err;
+	    }
 
 	  data->extend = data->extstart + grub_le_to_cpu64 (data->extent->size);
 	  if (data->extent->type == GRUB_BTRFS_EXTENT_REGULAR
