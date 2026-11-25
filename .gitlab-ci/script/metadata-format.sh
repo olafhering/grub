@@ -15,6 +15,7 @@ for SHA in $COMMITS; do
   BEGIN {
       first_line = 0
       second_line_empty = 0
+      failed = 0
       body_count = 0
   }
 
@@ -22,6 +23,7 @@ for SHA in $COMMITS; do
       # Line 1 must not be empty or whitespace-only
       if ($0 ~ /^[[:space:]]*$/) {
           print "Error: Line 1 (Subject/Header) is empty."
+          failed = 1
           exit 1
       }
       first_line = 1
@@ -32,6 +34,7 @@ for SHA in $COMMITS; do
       # Line 2 must be completely empty (or whitespace-only)
       if ($0 !~ /^[[:space:]]*$/) {
           print "Error: Line 2 must be blank/empty."
+          failed = 1
           exit 1
       }
       second_line_empty = 1
@@ -39,14 +42,23 @@ for SHA in $COMMITS; do
   }
 
   NR >= 3 {
-      # Count non-empty lines in the remaining body
-      if ($0 !~ /^[[:space:]]*$/) {
-          body_count++
+      # Skip blank lines
+      if ($0 ~ /^[[:space:]]*$/) {
+          next
       }
+      # Skip trailers such as Signed-off-by:, Reviewed-by:, Co-authored-by:
+      if ($0 ~ /^[[:space:]]*[A-Za-z][A-Za-z0-9-]*-[Bb][Yy]:/) {
+          next
+      }
+      body_count++
   }
 
   END {
       # Check if we were interrupted by an earlier exit
+      if (failed) {
+          exit 1
+      }
+
       if (NR < 3) {
           print "Error: File must contain at least 3 lines."
 	  print "First line: Subject"
@@ -57,7 +69,7 @@ for SHA in $COMMITS; do
 
       # Ensure there is at least one non-empty line in the body
       if (body_count == 0) {
-          print "Error: Body (line 3 onwards) must contain at least one non-empty line."
+          print "Error: Body (line 3 onwards) must contain a description, not only trailers (e.g. Signed-off-by)."
           exit 1
       }
 
