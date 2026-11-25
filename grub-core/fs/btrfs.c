@@ -1624,6 +1624,21 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	      return err;
 	    }
 
+	  /*
+	   * The size check above only covers the fields up to inl.  A regular
+	   * extent also uses laddr, compressed_size and offset, so the item
+	   * must be large enough to hold them (filled is optional).
+	   */
+	  if (data->extent->type == GRUB_BTRFS_EXTENT_REGULAR
+	      && elemsize < __builtin_offsetof (struct grub_btrfs_extent_data, filled))
+	    {
+	      grub_free (desc.data);
+	      grub_free (data->extent);
+	      data->extent = NULL;
+	      grub_error (GRUB_ERR_BAD_FS, "regular extent descriptor is too short");
+	      return -1;
+	    }
+
 	  data->extend = data->extstart + grub_le_to_cpu64 (data->extent->size);
 	  if (data->extent->type == GRUB_BTRFS_EXTENT_REGULAR
 	      && (char *) data->extent + elemsize
