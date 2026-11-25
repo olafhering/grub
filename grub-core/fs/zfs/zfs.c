@@ -1898,18 +1898,16 @@ zio_read_data (blkptr_t * bp, grub_zfs_endian_t endian, void *buf,
 }
 
 /*
- * buf must be at least BPE_GET_PSIZE(bp) bytes long (which will never be
- * more than BPE_PAYLOAD_SIZE bytes).
+ * buf must be at least psize bytes long.  The caller passes the psize it
+ * sized buf against, so the bytes written here always match that check.
  */
 static grub_err_t
-decode_embedded_bp_compressed(const blkptr_t *bp, void *buf)
+decode_embedded_bp_compressed(const blkptr_t *bp, void *buf, grub_size_t psize)
 {
-  grub_size_t psize, i;
+  grub_size_t i;
   grub_uint8_t *buf8 = buf;
   grub_uint64_t w = 0;
   const grub_uint64_t *bp64 = (const grub_uint64_t *)bp;
-
-  psize = BPE_GET_PSIZE(bp);
 
   /*
    * Decode the words of the block pointer into the byte array.
@@ -2003,7 +2001,7 @@ zio_read (blkptr_t *bp, grub_zfs_endian_t endian, void **buf,
 
   grub_dprintf ("zfs", "endian = %d\n", endian);
   if (BP_IS_EMBEDDED(bp))
-    err = decode_embedded_bp_compressed(bp, compbuf);
+    err = decode_embedded_bp_compressed(bp, compbuf, psize);
   else
     {
       err = zio_read_data (bp, endian, compbuf, data);
