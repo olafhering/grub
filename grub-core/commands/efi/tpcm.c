@@ -104,7 +104,7 @@ measure_memory (enum grub_file_type type __attribute__((unused)),
                 {
                     desc_len = grub_strlen (desc) + 1;
                     status = c2p->verify_raw (c2p, stage,
-                                              (grub_uint64_t) desc, desc_len,
+                                              (grub_uint64_t) (grub_addr_t) desc, desc_len,
                                               1, &range, &measure_result,
                                               &control_result);
                     if (status == GRUB_EFI_SUCCESS
