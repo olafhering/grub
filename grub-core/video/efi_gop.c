@@ -456,12 +456,17 @@ grub_video_gop_setup (unsigned int width, unsigned int height,
 
   if (best_mode != gop->mode->mode)
     {
+      grub_efi_status_t status;
       if (!restore_needed)
 	{
 	  old_mode = gop->mode->mode;
 	  restore_needed = 1;
 	}
-      gop->set_mode (gop, best_mode);
+      status = gop->set_mode (gop, best_mode);
+      if (status != GRUB_EFI_SUCCESS)
+        {
+          return grub_error (GRUB_ERR_IO, "failed to set mode");
+        }
     }
 
   info = gop->mode->info;
