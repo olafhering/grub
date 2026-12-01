@@ -1077,7 +1077,7 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
       struct grub_btrfs_key key_out;
       int challoc = 0;
       struct grub_btrfs_key key_in;
-      grub_size_t chsize;
+      grub_size_t chsize, stripes_size;
       grub_disk_addr_t chaddr;
 
       grub_dprintf ("btrfs", "searching for laddr %" PRIxGRUB_UINT64_T "\n",
@@ -1154,6 +1154,21 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	{
 	  grub_free (chunk);
 	  return err;
+	}
+
+      /*
+       * The stripes follow the chunk item and are indexed up to nstripes
+       * (0 is treated as 1), so the item must be large enough to hold them.
+       */
+      if (grub_mul ((grub_size_t) (grub_le_to_cpu16 (chunk->nstripes) ? : 1),
+		    sizeof (struct grub_btrfs_chunk_stripe), &stripes_size)
+	  || grub_add (stripes_size, sizeof (struct grub_btrfs_chunk_item),
+		       &stripes_size)
+	  || stripes_size > chsize)
+	{
+	  grub_free (chunk);
+	  return grub_error (GRUB_ERR_BAD_FS,
+			     "chunk item too short for its stripes");
 	}
 
     chunk_found:
@@ -1389,6 +1404,18 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 			     "couldn't find the chunk descriptor");
 	if (csize > (grub_uint64_t) size)
 	  csize = size;
+
+	/*
+	 * Stripes stripen to stripen + redundancy - 1 are read below, so they
+	 * must all exist (e.g. RAID10 with fewer stripes than substripes).
+	 */
+	if (stripen + redundancy > nstripes)
+	  {
+	    if (challoc)
+	      grub_free (chunk);
+	    return grub_error (GRUB_ERR_BAD_FS,
+			       "chunk stripe index out of range");
+	  }
 
 	/*
 	 * The space for a chunk stripe is limited to the space provide in the super-block's
