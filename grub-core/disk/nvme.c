@@ -208,7 +208,7 @@ static int create_io_submission_queue (struct grub_nvme_device *nvme)
   }
 
   grub_uint8_t cap_dstrd = (grub_le_to_cpu64 (nvme->regs->cap) >> 32) & 0xf;
-  nvme->queue[ios].base = nvme->ios_buffer;
+  nvme->queue[ios].base = grub_dma_get_virt (nvme->ios_buffer);
   nvme->queue[ios].bell = (volatile grub_uint32_t *) nvme->regs + 0x1000 / 4 + (ios * (1 << cap_dstrd));
   nvme->queue[ios].idx = 0;
   return 0;
