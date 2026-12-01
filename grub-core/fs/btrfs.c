@@ -1612,7 +1612,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	  data->extino = ino;
 	  data->exttree = tree;
 	  if (!data->extent)
-	    return grub_errno;
+	    return -1;
 
 	  err = grub_btrfs_read_logical (data, elemaddr, data->extent,
 					 elemsize, 0);
@@ -1621,7 +1621,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	      /* Do not leave a partly read extent cached for a later read. */
 	      grub_free (data->extent);
 	      data->extent = NULL;
-	      return err;
+	      return -1;
 	    }
 
 	  /*
