@@ -38,6 +38,9 @@ GRUB_MOD_LICENSE ("GPLv3+");
 
 /* Generous limit on the depth of the extent btree.  */
 #define XFS_BTREE_MAX_LEVEL	16
+/* Valid range of log2 of the on-disk inode size (256 to 2048 bytes).  */
+#define XFS_DINODE_MIN_LOG	8
+#define XFS_DINODE_MAX_LOG	11
 
 /* Superblock version field flags */
 #define XFS_SB_VERSION_NUMBITS		0x000f
@@ -306,6 +309,8 @@ static int grub_xfs_sb_valid(struct grub_xfs_data *data)
   grub_dprintf("xfs", "Validating superblock\n");
   if (grub_strncmp ((char *) (data->sblock.magic), "XFSB", 4)
       || data->sblock.log2_bsize < GRUB_DISK_SECTOR_BITS
+      || data->sblock.log2_inode < XFS_DINODE_MIN_LOG
+      || data->sblock.log2_inode > XFS_DINODE_MAX_LOG
       || ((int) data->sblock.log2_bsize
 	  + (int) data->sblock.log2_dirblk) >= 27)
     {
@@ -791,6 +796,18 @@ grub_xfs_read_symlink (grub_fshelp_node_t node)
   switch (node->inode.format)
     {
     case XFS_INODE_FORMAT_INO:
+      {
+	grub_size_t inode_size = grub_xfs_inode_size (node->data);
+	grub_size_t data_off = grub_xfs_inode_data (&node->inode)
+			       - (char *) &node->inode;
+
+	/* The target must lie inside the inode.  */
+	if (data_off > inode_size || (grub_size_t) size > inode_size - data_off)
+	  {
+	    grub_error (GRUB_ERR_BAD_FS, "invalid symlink");
+	    return 0;
+	  }
+      }
       return grub_strndup (grub_xfs_inode_data(&node->inode), size);
 
     case XFS_INODE_FORMAT_EXT:
@@ -816,6 +833,8 @@ grub_xfs_read_symlink (grub_fshelp_node_t node)
 	if (numread != size)
 	  {
 	    grub_free (symlink);
+	    if (!grub_errno)
+	      grub_error (GRUB_ERR_BAD_FS, "invalid symlink");
 	    return 0;
 	  }
 	symlink[size] = '\0';
@@ -823,6 +842,9 @@ grub_xfs_read_symlink (grub_fshelp_node_t node)
       }
     }
 
+  grub_error (GRUB_ERR_NOT_IMPLEMENTED_YET,
+	      "XFS does not support symlink inode format %d yet",
+	      node->inode.format);
   return 0;
 }
 
