@@ -12,6 +12,7 @@ RUN apt update -y && \
     autopoint \
     bison \
     btrfs-progs \
+    bzip2 \
     ccache \
     clang \
     cpio \
@@ -53,6 +54,7 @@ RUN apt update -y && \
     libsdl1.2-dev \
     libtasn1-6-dev \
     locales \
+    lzip \
     lzop \
     make \
     mingw-w64 \
@@ -87,6 +89,7 @@ RUN apt update -y && \
     xfsprogs \
     xorriso \
     xz-utils \
+    zstd \
     zfs-fuse \
     zip
 
