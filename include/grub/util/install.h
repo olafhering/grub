@@ -239,6 +239,9 @@ grub_install_register_efi (grub_device_t efidir_grub_dev,
 			   const char *efifile_path,
 			   const char *efi_distributor);
 
+char **
+grub_install_raid_prep_peers (const char *install_device);
+
 char *
 add_multiple_raid_bootdevices (const char *install_device);
 

@@ -1186,6 +1186,364 @@ add_multiple_raid_bootdevices (const char *install_device)
   return multipath_boot;
 }
 
+/* Find PReP partitions on RAID member disks matching the install partition number. */
+char **
+grub_install_raid_prep_peers (const char *install_device)
+{
+  char *devnode, *partnode;
+  char *part_suffix = NULL;
+  DIR *dev_dp, *holders_dp, *slaves_dp;
+  struct dirent *ep, *hep, *sep;
+  char *peer_disks[BOOTDEV_MAX_PATHS];
+  int peer_disk_count = 0;
+  char *peers[BOOTDEV_MAX_PATHS];
+  int peer_count = 0;
+  char **result;
+  int i;
+  char *dm_name = NULL, *parent_dm = NULL;
+  char *dm_mname = NULL, *parent_mname = NULL;
+
+  /* Strip /dev/ to get the bare partition name (e.g. "sda1"), then derive disk name. */
+  partnode = strrchr (install_device, '/');
+  partnode = partnode ? partnode + 1 : (char *) install_device;
+
+  if (grub_strncmp (partnode, "dm-", 3) == 0)
+    dm_name = xstrdup (partnode);
+  else if (grub_strstr (install_device, "/mapper/") || grub_strncmp (partnode, "mpath", 5) == 0)
+    dm_name = dm_name_from_mapper (install_device);
+
+  if (dm_name)
+    {
+      char *dev_sysfs;
+
+      parent_dm = dm_get_parent_dm (dm_name);
+      if (!parent_dm)
+	{
+	  free (dm_name);
+	  return NULL;
+	}
+      dm_mname = dm_mapper_name (dm_name);
+      parent_mname = dm_mapper_name (parent_dm);
+      free (dm_name);
+
+      if (dm_mname && parent_mname && grub_strncmp (dm_mname, parent_mname, strlen (parent_mname)) == 0)
+	part_suffix = xstrdup (dm_mname + strlen (parent_mname));
+      else
+	{
+	  const char *str = dm_mname ? dm_mname : partnode;
+	  const char *p = str + strlen (str);
+	  while (p > str && p[-1] >= '0' && p[-1] <= '9')
+	    p--;
+	  part_suffix = xstrdup (p);
+	}
+
+      /* Scan partition holders in /sys/block/<parent_dm>/holders/ */
+      dev_sysfs = xasprintf ("/sys/block/%s/holders", parent_dm);
+      dev_dp = opendir (dev_sysfs);
+      free (dev_sysfs);
+      if (!dev_dp)
+	{
+	  free (parent_dm);
+	  free (dm_mname);
+	  free (parent_mname);
+	  free (part_suffix);
+	  return NULL;
+	}
+
+      while ((ep = readdir (dev_dp)) != NULL)
+	{
+	  char *holders_path;
+
+	  if (grub_strncmp (ep->d_name, "dm-", 3) != 0)
+	    continue;
+
+	  holders_path = xasprintf ("/sys/block/%s/holders", ep->d_name);
+	  holders_dp = opendir (holders_path);
+	  free (holders_path);
+	  if (!holders_dp)
+	    continue;
+
+	  while ((hep = readdir (holders_dp)) != NULL)
+	    {
+	      char *slaves_path;
+
+	      if (grub_strncmp (hep->d_name, "md", 2) != 0
+		  || hep->d_name[2] < '0' || hep->d_name[2] > '9')
+		continue;
+
+	      /* Confirm this md array is a supported RAID level */
+	      if (!is_raid_level_supported (hep->d_name))
+		continue;
+
+	      /* Walk /sys/block/md<N>/slaves/ to find peer disks */
+	      slaves_path = xasprintf ("/sys/block/%s/slaves", hep->d_name);
+	      slaves_dp = opendir (slaves_path);
+	      free (slaves_path);
+	      if (!slaves_dp)
+		continue;
+
+	      while ((sep = readdir (slaves_dp)) != NULL)
+		{
+		  char *peer_disk = NULL;
+		  int is_dup;
+
+		  if (sep->d_name[0] == '.')
+		    continue;
+
+		  if (grub_strncmp (sep->d_name, "dm-", 3) == 0)
+		    {
+		      char *pdm = dm_get_parent_dm (sep->d_name);
+		      if (pdm && strcmp (pdm, parent_dm) != 0)
+			{
+			  char *pmname = dm_mapper_name (pdm);
+			  if (pmname)
+			    {
+			      free (pdm);
+			      peer_disk = pmname;
+			    }
+			  else
+			    peer_disk = pdm;
+			}
+		      else if (pdm)
+			free (pdm);
+		    }
+		  else
+		    {
+		      peer_disk = raid_parent_disk (sep->d_name);
+		      if (peer_disk && strcmp (peer_disk, parent_dm) == 0)
+			{
+			  free (peer_disk);
+			  peer_disk = NULL;
+			}
+		    }
+
+		  if (!peer_disk)
+		    continue;
+
+		  /* Deduplicate peer disks across multiple md arrays. */
+		  is_dup = 0;
+		  for (i = 0; i < peer_disk_count; i++)
+		    {
+		      if (strcmp (peer_disks[i], peer_disk) == 0)
+			{
+			  is_dup = 1;
+			  break;
+			}
+		    }
+		  if (is_dup)
+		    {
+		      free (peer_disk);
+		      continue;
+		    }
+
+		  if (peer_disk_count >= BOOTDEV_MAX_PATHS)
+		    {
+		      free (peer_disk);
+		      continue;
+		    }
+		  peer_disks[peer_disk_count++] = peer_disk;
+		}
+	      closedir (slaves_dp);
+	    }
+	  closedir (holders_dp);
+	}
+      closedir (dev_dp);
+
+      free (parent_dm);
+      free (dm_mname);
+      free (parent_mname);
+    }
+  else
+    {
+      char *dev_sysfs;
+
+      devnode = raid_parent_disk (partnode);
+      if (!devnode)
+	return NULL;
+
+      part_suffix = xstrdup (partnode + strlen (devnode));
+
+      /* Open /sys/block/<disk>/ to enumerate sibling partitions for md membership. */
+      dev_sysfs = xasprintf ("/sys/block/%s", devnode);
+      dev_dp = opendir (dev_sysfs);
+      free (dev_sysfs);
+      if (!dev_dp)
+	{
+	  free (devnode);
+	  free (part_suffix);
+	  return NULL;
+	}
+
+      while ((ep = readdir (dev_dp)) != NULL)
+	{
+	  const char *sfx;
+	  char *holders_path;
+
+	  if (grub_strncmp (ep->d_name, devnode, strlen (devnode)) != 0)
+	    continue;
+	  sfx = ep->d_name + strlen (devnode);
+	  /* Accept both "sda1" (digit) and "nvme4n1p1" ('p' + digit). */
+	  if (*sfx == 'p')
+	    sfx++;
+	  if (*sfx < '0' || *sfx > '9')
+	    continue;
+
+	  /* Open /sys/block/<disk>/<sibling>/holders/. */
+	  holders_path = xasprintf ("/sys/block/%s/%s/holders",
+				    devnode, ep->d_name);
+	  holders_dp = opendir (holders_path);
+	  free (holders_path);
+	  if (!holders_dp)
+	    continue;
+
+	  while ((hep = readdir (holders_dp)) != NULL)
+	    {
+	      char *slaves_path;
+
+	      if (grub_strncmp (hep->d_name, "md", 2) != 0
+		  || hep->d_name[2] < '0' || hep->d_name[2] > '9')
+		continue;
+
+	      /* Confirm this md array is a supported RAID level. */
+	      if (!is_raid_level_supported (hep->d_name))
+		continue;
+
+	      /* Walk /sys/block/md<N>/slaves/ to find the peer disk. */
+	      slaves_path = xasprintf ("/sys/block/%s/slaves",
+				       hep->d_name);
+	      slaves_dp = opendir (slaves_path);
+	      free (slaves_path);
+	      if (!slaves_dp)
+		continue;
+
+	      while ((sep = readdir (slaves_dp)) != NULL)
+		{
+		  char *peer_disk = NULL;
+		  int is_dup;
+
+		  if (sep->d_name[0] == '.')
+		    continue;
+
+		  if (grub_strncmp (sep->d_name, "dm-", 3) == 0)
+		    {
+		      char *pdm = dm_get_parent_dm (sep->d_name);
+		      if (pdm && strcmp (pdm, devnode) != 0)
+			{
+			  char *pmname = dm_mapper_name (pdm);
+			  if (pmname)
+			    {
+			      free (pdm);
+			      peer_disk = pmname;
+			    }
+			  else
+			    peer_disk = pdm;
+			}
+		      else if (pdm)
+			free (pdm);
+		    }
+		  else
+		    {
+		      peer_disk = raid_parent_disk (sep->d_name);
+		      if (peer_disk && strcmp (peer_disk, devnode) == 0)
+			{
+			  free (peer_disk);
+			  peer_disk = NULL;
+			}
+		    }
+
+		  if (!peer_disk)
+		    continue;
+
+		  /* Deduplicate peer disks across multiple md arrays. */
+		  is_dup = 0;
+		  for (i = 0; i < peer_disk_count; i++)
+		    {
+		      if (strcmp (peer_disks[i], peer_disk) == 0)
+			{
+			  is_dup = 1;
+			  break;
+			}
+		    }
+		  if (is_dup)
+		    {
+		      free (peer_disk);
+		      continue;
+		    }
+
+		  if (peer_disk_count >= BOOTDEV_MAX_PATHS)
+		    {
+		      free (peer_disk);
+		      continue;
+		    }
+		  peer_disks[peer_disk_count++] = peer_disk;
+		}
+	      closedir (slaves_dp);
+	    }
+	  closedir (holders_dp);
+	}
+      closedir (dev_dp);
+      free (devnode);
+    }
+
+  /*
+   * Build peer partition paths:
+   * For DM peer disks (e.g. "mpathb"): /dev/mapper/<peer_disk><part_suffix>
+   * For non-DM peer disks (e.g. "sdb", "nvme1n1"): /dev/<peer_disk><part_suffix>
+   */
+  for (i = 0; i < peer_disk_count; i++)
+    {
+      int j, is_dup;
+      char *peer_path;
+      if (grub_strncmp (peer_disks[i], "mpath", 5) == 0)
+	peer_path = xasprintf ("/dev/mapper/%s%s", peer_disks[i], part_suffix);
+      else
+	peer_path = xasprintf ("/dev/%s%s", peer_disks[i], part_suffix);
+
+      is_dup = 0;
+      for (j = 0; j < peer_count; j++)
+	{
+	  if (strcmp (peers[j], peer_path) == 0)
+	    {
+	      is_dup = 1;
+	      break;
+	    }
+	}
+      if (is_dup)
+	{
+	  free (peer_path);
+	  free (peer_disks[i]);
+	  continue;
+	}
+
+      if (peer_count >= BOOTDEV_MAX_PATHS)
+	{
+	  grub_util_warn (_("RAID: more than %d peer PReP "
+			    "partitions found, truncating"),
+			  BOOTDEV_MAX_PATHS);
+	  free (peer_path);
+	  free (peer_disks[i]);
+	  for (j = i + 1; j < peer_disk_count; j++)
+	    free (peer_disks[j]);
+	  goto build_result;
+	}
+
+      peers[peer_count++] = peer_path;
+      free (peer_disks[i]);
+    }
+
+ build_result:
+  free (part_suffix);
+
+  if (peer_count == 0)
+    return NULL;
+
+  result = xcalloc (peer_count + 1, sizeof (char *));
+  for (i = 0; i < peer_count; i++)
+    result[i] = peers[i];
+  result[peer_count] = NULL;
+  return result;
+}
+
 void
 grub_install_register_ieee1275 (int is_prep, const char *install_device,
 				int partno, const char *relpath)

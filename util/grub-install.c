@@ -1874,6 +1874,55 @@ main (int argc, char *argv[])
 	  if (write_to_disk (ins_dev, imgfile))
 	    grub_util_error ("%s", _("failed to copy Grub to the PReP partition"));
 	  grub_set_install_backup_ponr ();
+
+	  /* RAID: also install to peer PReP partitions on member disks. */
+	  {
+	    /* install_device may be a symlink such as /dev/disk/by-id/...-part1 */
+	    char *raid_dev = grub_canonicalize_file_name (install_device);
+	    char **raid_peers
+	      = grub_install_raid_prep_peers (raid_dev ? raid_dev : install_device);
+	    free (raid_dev);
+	    if (raid_peers)
+	      {
+		char **pp;
+		for (pp = raid_peers; *pp; pp++)
+		  {
+		    const char *peer_grub_dev;
+		    grub_device_t peer_dev;
+
+		    grub_util_pull_device (*pp);
+		    peer_grub_dev = grub_util_get_grub_dev (*pp);
+		    if (!peer_grub_dev)
+		      {
+			grub_util_warn (_("RAID: cannot resolve GRUB "
+					  "device for %s, skipping"), *pp);
+			free (*pp);
+			continue;
+		      }
+		    peer_dev = grub_device_open (peer_grub_dev);
+		    if (!peer_dev || !is_prep_partition (peer_dev))
+		      {
+			grub_util_warn (_("RAID: %s is not a valid PReP "
+					  "partition, skipping"), *pp);
+		      }
+		    else
+		      {
+			fprintf (stderr,
+				 _("RAID: also installing GRUB to "
+				   "member PReP partition %s\n"), *pp);
+			if (write_to_disk (peer_dev, imgfile))
+			  grub_util_warn (_("RAID: failed to write to "
+					    "member PReP partition %s, "
+					    "continuing"), *pp);
+		      }
+		    if (peer_dev)
+		      grub_device_close (peer_dev);
+		    free (*pp);
+		  }
+		free (raid_peers);
+	      }
+	  }
+
 	  grub_device_close (ins_dev);
 	  if (update_nvram)
 	    grub_install_register_ieee1275 (1, grub_util_get_os_disk (install_device),
