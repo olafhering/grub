@@ -34,7 +34,7 @@ dnl "TARGET_" (such as TARGET_CC, TARGET_CFLAGS, etc.) are used for
 dnl the target type. See INSTALL for full list of variables and
 dnl description of the relationships between them.
 
-AC_INIT([GRUB],[2.17],[bug-grub@gnu.org])
+AC_INIT([GRUB],[2.18~rc1],[bug-grub@gnu.org])
 
 # The SBAT level should always be in sync with https://github.com/rhboot/shim/blob/main/SbatLevel_Variable.txt
 # 1: Initial value
