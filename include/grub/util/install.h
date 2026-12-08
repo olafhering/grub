@@ -240,6 +240,12 @@ grub_install_register_efi (grub_device_t efidir_grub_dev,
 			   const char *efi_distributor);
 
 char *
+add_multiple_raid_bootdevices (const char *install_device);
+
+char *
+add_multiple_fc_bootdevices (const char *install_device);
+
+char *
 add_multiple_nvme_bootdevices (const char *install_device);
 
 void
