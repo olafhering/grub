@@ -630,7 +630,9 @@ typedef grub_efi_uintn_t grub_efi_status_t;
  * annotation. (This includes protocols implemented by GRUB that are installed
  * into the EFI protocol database.)
  */
-#if defined(__i386__)
+#if defined(GRUB_UTIL)
+#define __grub_efi_api
+#elif defined(__i386__)
 #define __grub_efi_api			__attribute__((regparm(0)))
 #elif defined(__x86_64__)
 #define __grub_efi_api			__attribute__((ms_abi))
