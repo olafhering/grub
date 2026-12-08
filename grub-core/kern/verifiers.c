@@ -373,5 +373,12 @@ grub_verify_in_place (grub_file_t io, void *buf, grub_size_t size)
 	return err;
     }
 
+  /*
+   * A verifier may report a non-fatal failure, e.g. a TPM error with
+   * tpm_fail_fatal unset, by setting grub_errno and returning success.
+   * Clear it as grub_file_open() does after running the verifiers, since
+   * callers such as the initrd commands return grub_errno.
+   */
+  grub_errno = GRUB_ERR_NONE;
   return GRUB_ERR_NONE;
 }
