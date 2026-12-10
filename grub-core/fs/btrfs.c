@@ -1829,29 +1829,35 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 			     &elemaddr, &elemsize, &desc, 0);
 	  if (err)
 	    {
-	      grub_free (desc.data);
+	      free_iterator (&desc);
 	      return -1;
 	    }
 	  if (key_out.object_id != ino
 	      || key_out.type != GRUB_BTRFS_ITEM_TYPE_EXTENT_ITEM)
 	    {
+	      free_iterator (&desc);
 	      grub_error (GRUB_ERR_BAD_FS, "extent not found");
 	      return -1;
 	    }
 	  if ((grub_ssize_t) elemsize
 	      < (grub_ssize_t) __builtin_offsetof (struct grub_btrfs_extent_data, inl))
 	    {
+	      free_iterator (&desc);
 	      grub_error (GRUB_ERR_BAD_FS, "extent descriptor is too short");
 	      return -1;
 	    }
 	  data->extent = grub_malloc (elemsize);
 	  if (!data->extent)
-	    return -1;
+	    {
+	      free_iterator (&desc);
+	      return -1;
+	    }
 
 	  err = grub_btrfs_read_logical (data, elemaddr, data->extent,
 					 elemsize, 0);
 	  if (err)
 	    {
+	      free_iterator (&desc);
 	      /* Do not leave a partly read extent cached for a later read. */
 	      grub_free (data->extent);
 	      data->extent = NULL;
@@ -1866,7 +1872,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	  if (data->extent->type == GRUB_BTRFS_EXTENT_REGULAR
 	      && elemsize < __builtin_offsetof (struct grub_btrfs_extent_data, filled))
 	    {
-	      grub_free (desc.data);
+	      free_iterator (&desc);
 	      grub_free (data->extent);
 	      data->extent = NULL;
 	      grub_error (GRUB_ERR_BAD_FS, "regular extent descriptor is too short");
@@ -1907,6 +1913,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	  if (data->extend <= pos)
 	    {
 	      r = next (data, &desc, &elemaddr, &elemsize, &key_out);
+	      free_iterator (&desc);
 	      if (r < 0)
 		return -1;
 	      /* No next item for the inode, we hit the end. */
@@ -1924,6 +1931,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	      len -= csize;
 	      continue;
 	    }
+	  free_iterator (&desc);
 	}
       csize = data->extend - pos;
       extoff = pos - data->extstart;
