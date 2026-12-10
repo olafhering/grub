@@ -1084,6 +1084,8 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
       struct grub_btrfs_key key_in;
       grub_size_t chsize, stripes_size;
       grub_disk_addr_t chaddr;
+      /* Number of valid bytes backing the chunk item pointed to by chunk. */
+      grub_size_t chunk_avail = 0;
 
       grub_dprintf ("btrfs", "searching for laddr %" PRIxGRUB_UINT64_T "\n",
 		    addr);
@@ -1107,7 +1109,11 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	  if (grub_le_to_cpu64 (key->offset) <= addr
 	      && addr < grub_le_to_cpu64 (key->offset)
 	      + grub_le_to_cpu64 (chunk->size))
-	    goto chunk_found;
+	    {
+	      chunk_avail = data->sblock.bootstrap_mapping
+		+ sys_chunk_array_size - (grub_uint8_t *) chunk;
+	      goto chunk_found;
+	    }
 	  ptr += sizeof (*key) + sizeof (*chunk)
 	    + sizeof (struct grub_btrfs_chunk_stripe)
 	    * grub_le_to_cpu16 (chunk->nstripes);
@@ -1153,6 +1159,7 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	return grub_errno;
 
       challoc = 1;
+      chunk_avail = chsize;
       err = grub_btrfs_read_logical (data, chaddr, chunk, chsize,
 				     recursion_depth);
       if (err)
@@ -1306,14 +1313,18 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	      /*
 	       * Substripes only apply to RAID10, and there
 	       * should be exactly 2 sub-stripes.
+	       * A RAID10 chunk requires at least 2 stripes.
 	       */
-	      if (grub_le_to_cpu16 (chunk->nsubstripes) != 2)
+	      if (grub_le_to_cpu16 (chunk->nsubstripes) != 2
+		  || grub_le_to_cpu16 (chunk->nstripes) < 2)
 		{
-		  grub_dprintf ("btrfs", "invalid RAID10: nsubstripes != 2 (%u)",
-				grub_le_to_cpu16 (chunk->nsubstripes));
+		  grub_dprintf ("btrfs", "invalid RAID10: nsubstripes != 2 (%u) or nstripes < 2 (%u)\n",
+				grub_le_to_cpu16 (chunk->nsubstripes),
+				grub_le_to_cpu16 (chunk->nstripes));
 		  err = grub_error (GRUB_ERR_BAD_FS,
-				    "invalid RAID10: nsubstripes != 2 (%u)",
-				    grub_le_to_cpu16 (chunk->nsubstripes));
+				    "invalid RAID10: nsubstripes != 2 (%u) or nstripes < 2 (%u)",
+				    grub_le_to_cpu16 (chunk->nsubstripes),
+				    grub_le_to_cpu16 (chunk->nstripes));
 		  goto out;
 		}
 
@@ -1456,11 +1467,19 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	    grub_dprintf ("btrfs", "reading laddr 0x%" PRIxGRUB_UINT64_T "\n",
 			  addr);
 
+	    /*
+	     * The stripe array follows the chunk item and must fit in the
+	     * memory that actually backs it, i.e. the item size from the
+	     * chunk tree or the remainder of the bootstrap mapping.
+	     * chunk->size is the logical size of the chunk and says nothing
+	     * about that. Use the effective number of stripes since that is
+	     * what is used to index the array.
+	     */
 	    if (grub_mul (sizeof (struct grub_btrfs_chunk_stripe),
-			  grub_le_to_cpu16 (chunk->nstripes), &est_chunk_alloc) ||
+			  nstripes, &est_chunk_alloc) ||
 		grub_add (est_chunk_alloc,
 			  sizeof (struct grub_btrfs_chunk_item), &est_chunk_alloc) ||
-		est_chunk_alloc > chunk->size)
+		est_chunk_alloc > chunk_avail)
 	      {
 		err = GRUB_ERR_BAD_FS;
 		break;
