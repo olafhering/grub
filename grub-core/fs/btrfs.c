@@ -433,25 +433,29 @@ static grub_err_t
 save_ref (struct grub_btrfs_leaf_descriptor *desc,
 	  grub_disk_addr_t addr, unsigned i, unsigned m, int l)
 {
-  desc->depth++;
-  if (desc->allocated < desc->depth)
+  unsigned depth = desc->depth + 1;
+
+  if (desc->allocated < depth)
     {
       void *newdata;
+      unsigned allocated;
       grub_size_t sz;
 
-      if (grub_mul (desc->allocated, 2, &desc->allocated) ||
-	  grub_mul (desc->allocated, sizeof (desc->data[0]), &sz))
+      if (grub_mul (desc->allocated, 2, &allocated) ||
+	  grub_mul (allocated, sizeof (desc->data[0]), &sz))
 	return GRUB_ERR_OUT_OF_RANGE;
 
       newdata = grub_realloc (desc->data, sz);
       if (!newdata)
 	return grub_errno;
       desc->data = newdata;
+      desc->allocated = allocated;
     }
-  desc->data[desc->depth - 1].addr = addr;
-  desc->data[desc->depth - 1].iter = i;
-  desc->data[desc->depth - 1].maxiter = m;
-  desc->data[desc->depth - 1].leaf = l;
+  desc->depth = depth;
+  desc->data[depth - 1].addr = addr;
+  desc->data[depth - 1].iter = i;
+  desc->data[depth - 1].maxiter = m;
+  desc->data[depth - 1].leaf = l;
   return GRUB_ERR_NONE;
 }
 
