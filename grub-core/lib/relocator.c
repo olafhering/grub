@@ -287,6 +287,33 @@ check_leftover (struct grub_relocator_fw_leftover *lo)
   if (lo->next)
     lo->next->prev = lo->prev;
 }
+
+/*
+ * Mark the part of [start, end) that lies inside the leftover page LO as
+ * free, then release the page if nothing in it is still in use.  The range
+ * is clamped to the page, so this is correct for a subchunk that starts in
+ * LO (pre), ends in LO (post), or lies wholly inside LO (CHUNK_TYPE_LEFTOVER).
+ */
+static void
+leftover_mark_free (struct grub_relocator_fw_leftover *lo,
+		    grub_addr_t start, grub_addr_t end)
+{
+  grub_addr_t qend = lo->quantstart + GRUB_RELOCATOR_FIRMWARE_REQUESTS_QUANT;
+  grub_addr_t off, to;
+
+  if (start < lo->quantstart)
+    start = lo->quantstart;
+  if (end > qend)
+    end = qend;
+  if (start >= end)
+    return;
+
+  to = end - lo->quantstart;
+  for (off = start - lo->quantstart; off < to; off++)
+    lo->freebytes[off / 8] |= 1 << (off % 8);
+
+  check_leftover (lo);
+}
 #endif
 
 static void
@@ -401,22 +428,11 @@ free_subchunk (const struct grub_relocator_subchunk *subchu)
 	  grub_relocator_firmware_free_region (fstart, fend - fstart);
 #if GRUB_RELOCATOR_HAVE_LEFTOVERS
 	if (subchu->pre)
-	  {
-	    int off = subchu->start - fstart
-	      - GRUB_RELOCATOR_FIRMWARE_REQUESTS_QUANT;
-	    grub_memset (subchu->pre->freebytes + off / 8 + 1,
-			 0xff, sizeof (subchu->pre->freebytes) - off / 8 - 1);
-	    subchu->pre->freebytes[off / 8] |= ~((1 << (off % 8)) - 1);
-	    check_leftover (subchu->pre);
-	  }
-	if (subchu->post)
-	  {
-	    int off = subchu->start + subchu->size - fend;
-	    grub_memset (subchu->post->freebytes,
-			 0xff, sizeof (subchu->post->freebytes) - off / 8 - 1);
-	    subchu->post->freebytes[sizeof (subchu->post->freebytes) - off / 8 - 1] |= ((1 << (8 - (off % 8))) - 1);
-	    check_leftover (subchu->post);
-	  }
+	  leftover_mark_free (subchu->pre, subchu->start,
+			      subchu->start + subchu->size);
+	if (subchu->post && subchu->post != subchu->pre)
+	  leftover_mark_free (subchu->post, subchu->start,
+			      subchu->start + subchu->size);
 #endif
 	*subchu->extra->prev = subchu->extra->next;
 	grub_free (subchu->extra);
