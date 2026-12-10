@@ -899,7 +899,7 @@ rebuild_raid5 (char *dest, struct raid56_buffer *buffers,
   grub_uint64_t i;
   int first;
 
-  for(i = 0; buffers[i].data_is_valid && i < nstripes; i++);
+  for (i = 0; i < nstripes && buffers[i].data_is_valid; i++);
 
   if (i == nstripes)
     {
