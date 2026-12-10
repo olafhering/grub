@@ -1813,6 +1813,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	  struct grub_btrfs_key key_in, key_out;
 	  grub_disk_addr_t elemaddr;
 	  grub_size_t elemsize;
+	  int r;
 
 	  grub_free (data->extent);
 	  /*
@@ -1904,11 +1905,11 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	   */
 	  if (data->extend <= pos)
 	    {
-	      err = next (data, &desc, &elemaddr, &elemsize, &key_out);
-	      if (err < 0)
+	      r = next (data, &desc, &elemaddr, &elemsize, &key_out);
+	      if (r < 0)
 		return -1;
 	      /* No next item for the inode, we hit the end. */
-	      if (err == 0 || key_out.object_id != ino ||
+	      if (r == 0 || key_out.object_id != ino ||
 		  key_out.type != GRUB_BTRFS_ITEM_TYPE_EXTENT_ITEM)
 		      return pos - pos0;
 
