@@ -1195,8 +1195,9 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	if (grub_le_to_cpu64 (chunk->size) <= off)
 	  {
 	    grub_dprintf ("btrfs", "no chunk\n");
-	    return grub_error (GRUB_ERR_BAD_FS,
-			       "couldn't find the chunk descriptor");
+	    err = grub_error (GRUB_ERR_BAD_FS,
+			      "couldn't find the chunk descriptor");
+	    goto out;
 	  }
 
 	nstripes = grub_le_to_cpu16 (chunk->nstripes) ? : 1;
@@ -1227,9 +1228,10 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 		{
 		  grub_dprintf ("btrfs", "invalid RAID_SINGLE: nstripes != 1 (%u)\n",
 				grub_le_to_cpu16 (chunk->nstripes));
-		  return grub_error (GRUB_ERR_BAD_FS,
-				     "invalid RAID_SINGLE: nstripes != 1 (%u)",
-				      grub_le_to_cpu16 (chunk->nstripes));
+		  err = grub_error (GRUB_ERR_BAD_FS,
+				    "invalid RAID_SINGLE: nstripes != 1 (%u)",
+				    grub_le_to_cpu16 (chunk->nstripes));
+		  goto out;
 		}
 	      if (stripe_length == 0)
 		stripe_length = 512;
@@ -1259,9 +1261,10 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
                {
                  grub_dprintf ("btrfs", "invalid RAID1: nstripes != %u (%u)\n",
                                redundancy, grub_le_to_cpu16 (chunk->nstripes));
-                 return grub_error (GRUB_ERR_BAD_FS,
-                                    "invalid RAID1: nstripes != %u (%u)",
-                                    redundancy, grub_le_to_cpu16 (chunk->nstripes));
+                 err = grub_error (GRUB_ERR_BAD_FS,
+                                   "invalid RAID1: nstripes != %u (%u)",
+                                   redundancy, grub_le_to_cpu16 (chunk->nstripes));
+                 goto out;
                }
 	      break;
 	    }
@@ -1308,9 +1311,10 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 		{
 		  grub_dprintf ("btrfs", "invalid RAID10: nsubstripes != 2 (%u)",
 				grub_le_to_cpu16 (chunk->nsubstripes));
-		  return grub_error (GRUB_ERR_BAD_FS,
-				     "invalid RAID10: nsubstripes != 2 (%u)",
-				     grub_le_to_cpu16 (chunk->nsubstripes));
+		  err = grub_error (GRUB_ERR_BAD_FS,
+				    "invalid RAID10: nsubstripes != 2 (%u)",
+				    grub_le_to_cpu16 (chunk->nsubstripes));
+		  goto out;
 		}
 
 	      break;
@@ -1372,8 +1376,11 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	       * (0 for A0, A1, A2, 1 for B0, B1, B2, etc.).
 	       */
 	      if (nparities >= nstripes)
-		return grub_error (GRUB_ERR_BAD_FS,
-				   "invalid RAID5/6: nparities >= nstripes");
+		{
+		  err = grub_error (GRUB_ERR_BAD_FS,
+				    "invalid RAID5/6: nparities >= nstripes");
+		  goto out;
+		}
 	      high = grub_divmod64 (stripe_nr, nstripes - nparities, &stripen);
 
 	      /*
@@ -1400,13 +1407,17 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	    }
 	  default:
 	    grub_dprintf ("btrfs", "unsupported RAID\n");
-	    return grub_error (GRUB_ERR_NOT_IMPLEMENTED_YET,
-			       "unsupported RAID flags %" PRIxGRUB_UINT64_T,
-			       grub_le_to_cpu64 (chunk->type));
+	    err = grub_error (GRUB_ERR_NOT_IMPLEMENTED_YET,
+			      "unsupported RAID flags %" PRIxGRUB_UINT64_T,
+			      grub_le_to_cpu64 (chunk->type));
+	    goto out;
 	  }
 	if (csize == 0)
-	  return grub_error (GRUB_ERR_BUG,
-			     "couldn't find the chunk descriptor");
+	  {
+	    err = grub_error (GRUB_ERR_BUG,
+			      "couldn't find the chunk descriptor");
+	    goto out;
+	  }
 	if (csize > (grub_uint64_t) size)
 	  csize = size;
 
@@ -1487,13 +1498,20 @@ grub_btrfs_read_logical (struct grub_btrfs_data *data, grub_disk_addr_t addr,
 	      break;
 	  }
 	if (err)
-	  return grub_errno = err;
+	  {
+	    grub_errno = err;
+	    goto out;
+	  }
       }
       size -= csize;
       buf = (grub_uint8_t *) buf + csize;
       addr += csize;
+
+    out:
       if (challoc)
 	grub_free (chunk);
+      if (err)
+	return err;
     }
   return GRUB_ERR_NONE;
 }
