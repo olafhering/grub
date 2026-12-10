@@ -1844,11 +1844,7 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	      grub_error (GRUB_ERR_BAD_FS, "extent descriptor is too short");
 	      return -1;
 	    }
-	  data->extstart = grub_le_to_cpu64 (key_out.offset);
-	  data->extsize = elemsize;
 	  data->extent = grub_malloc (elemsize);
-	  data->extino = ino;
-	  data->exttree = tree;
 	  if (!data->extent)
 	    return -1;
 
@@ -1877,6 +1873,11 @@ grub_btrfs_extent_read (struct grub_btrfs_data *data,
 	      return -1;
 	    }
 
+	  /* Only describe the cache entry once its buffer is fully loaded. */
+	  data->extstart = grub_le_to_cpu64 (key_out.offset);
+	  data->extsize = elemsize;
+	  data->extino = ino;
+	  data->exttree = tree;
 	  data->extend = data->extstart + grub_le_to_cpu64 (data->extent->size);
 	  if (data->extent->type == GRUB_BTRFS_EXTENT_REGULAR
 	      && (char *) data->extent + elemsize
