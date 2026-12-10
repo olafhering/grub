@@ -819,30 +819,31 @@ find_device (struct grub_btrfs_data *data, grub_uint64_t id)
 
   grub_device_iterate (find_device_iter, &ctx);
 
-  data->n_devices_attached++;
-  if (data->n_devices_attached > data->n_devices_allocated)
+  if (data->n_devices_attached + 1 > data->n_devices_allocated)
     {
       void *tmp;
+      unsigned allocated;
       grub_size_t sz;
 
-      if (grub_mul (data->n_devices_attached, 2, &data->n_devices_allocated) ||
-	  grub_add (data->n_devices_allocated, 1, &data->n_devices_allocated) ||
-	  grub_mul (data->n_devices_allocated, sizeof (data->devices_attached[0]), &sz))
+      if (grub_mul (data->n_devices_attached + 1, 2, &allocated) ||
+	  grub_add (allocated, 1, &allocated) ||
+	  grub_mul (allocated, sizeof (data->devices_attached[0]), &sz))
 	goto fail;
 
-      data->devices_attached = grub_realloc (tmp = data->devices_attached, sz);
-      if (!data->devices_attached)
+      tmp = grub_realloc (data->devices_attached, sz);
+      if (!tmp)
 	{
-	  data->devices_attached = tmp;
-
  fail:
 	  if (ctx.dev_found)
 	    grub_device_close (ctx.dev_found);
 	  return NULL;
 	}
+      data->devices_attached = tmp;
+      data->n_devices_allocated = allocated;
     }
-  data->devices_attached[data->n_devices_attached - 1].id = id;
-  data->devices_attached[data->n_devices_attached - 1].dev = ctx.dev_found;
+  data->devices_attached[data->n_devices_attached].id = id;
+  data->devices_attached[data->n_devices_attached].dev = ctx.dev_found;
+  data->n_devices_attached++;
   return ctx.dev_found;
 }
 
