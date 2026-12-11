@@ -138,6 +138,13 @@ hfsplus_read_compressed_real (struct grub_hfsplus_file *node,
 
       if (node->cbuf_block != block)
 	{
+	  if (block >= node->compress_index_size)
+	    {
+	      grub_error (GRUB_ERR_BAD_COMPRESSED_DATA,
+			  "compressed block index out of range");
+	      grub_free (tmp_buf);
+	      return -1;
+	    }
 	  grub_uint32_t sz = grub_le_to_cpu32 (node->compress_index[block].size);
 	  if (sz > HFSPLUS_COMPRESS_BLOCK_SIZE)
 	    {
