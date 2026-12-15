@@ -931,9 +931,9 @@ grub_video_fb_fill_rect (grub_video_color_t color, int x, int y,
       y = 0;
     }
 
-  if ((x + width) > area_width)
+  if (width > area_width - x)
     width = area_width - x;
-  if ((y + height) > area_height)
+  if (height > area_height - y)
     height = area_height - y;
 
   /* Add area offset.  */
@@ -1026,15 +1026,21 @@ grub_video_fb_blit_source (struct grub_video_fbblit_info *source,
       y = 0;
     }
 
+  /* The adjustments above can move x, y, offset_x and offset_y forward.  */
+  if ((x >= (int) area_width) || (y >= (int) area_height)
+      || (offset_x >= (int) source->mode_info->width)
+      || (offset_y >= (int) source->mode_info->height))
+    return GRUB_ERR_NONE;
+
   /* Do not allow drawing out of area.  */
-  if ((x + width) > area_width)
+  if (width > area_width - x)
     width = area_width - x;
-  if ((y + height) > area_height)
+  if (height > area_height - y)
     height = area_height - y;
 
-  if ((offset_x + width) > source->mode_info->width)
+  if (width > source->mode_info->width - offset_x)
     width = source->mode_info->width - offset_x;
-  if ((offset_y + height) > source->mode_info->height)
+  if (height > source->mode_info->height - offset_y)
     height = source->mode_info->height - offset_y;
 
   /* Limit drawing to source render target dimensions.  */
