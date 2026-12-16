@@ -25,6 +25,7 @@
 #include <grub/file.h>
 #include <grub/mm.h>
 #include <grub/misc.h>
+#include <grub/safemath.h>
 #include <grub/disk.h>
 #include <grub/dl.h>
 #include <grub/types.h>
@@ -783,8 +784,15 @@ read_symlink (grub_fshelp_node_t node)
   else
 #endif
     {
-      grub_size_t symsize = grub_bfs_to_cpu64 (node->ino.size);
-      alloc = grub_malloc (symsize + 1);
+      grub_uint64_t symsize = grub_bfs_to_cpu64 (node->ino.size);
+      grub_size_t alloc_size;
+
+      if (grub_add (symsize, 1, &alloc_size))
+	{
+	  grub_error (GRUB_ERR_OUT_OF_RANGE, N_("symlink size overflow"));
+	  return NULL;
+	}
+      alloc = grub_malloc (alloc_size);
       if (!alloc)
 	return NULL;
       err = read_bfs_file (node->disk, node->sb, &node->ino, 0, alloc, symsize, 0, 0);
