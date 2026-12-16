@@ -363,7 +363,7 @@ read_bfs_file (grub_disk_t disk,
 	  (double_indirect_offset >>
 	   (2 * grub_bfs_to_cpu32 (sb->log2_bsize) - LOG_EXTENT_SIZE +
 	    2 * DOUBLE_INDIRECT_SHIFT));
-	if (l1n > nl1_entries)
+	if (l1n >= nl1_entries)
 	  {
 	    grub_free (l1_entries);
 	    grub_free (l2_entries);
@@ -391,7 +391,7 @@ read_bfs_file (grub_disk_t disk,
 	      }
 	    last_l1n = l1n;
 	  }
-	if (l2n > nl2_entries)
+	if (l2n >= nl2_entries)
 	  {
 	    grub_free (l1_entries);
 	    grub_free (l2_entries);
