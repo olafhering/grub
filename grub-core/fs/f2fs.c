@@ -1043,6 +1043,7 @@ grub_f2fs_check_dentries (struct grub_f2fs_dir_iter_ctx *ctx)
       enum grub_fshelp_filetype type = GRUB_FSHELP_UNKNOWN;
       enum FILE_TYPE ftype;
       int name_len;
+      int slots;
       int ret;
       int sz;
 
@@ -1061,6 +1062,14 @@ grub_f2fs_check_dentries (struct grub_f2fs_dir_iter_ctx *ctx)
        * for a crafted image that has the bit set but no real name stored.
        */
       if (name_len == 0 || name_len >= F2FS_NAME_LEN)
+        return 0;
+
+      /*
+       * The name occupies (name_len + F2FS_SLOT_LEN - 1) / F2FS_SLOT_LEN
+       * slots starting at slot i; ensure it stays within ctx->max slots.
+       */
+      slots = (name_len + F2FS_SLOT_LEN - 1) / F2FS_SLOT_LEN;
+      if (i + slots > ctx->max)
         return 0;
 
       if (grub_add (name_len, 1, &sz))
@@ -1098,7 +1107,7 @@ grub_f2fs_check_dentries (struct grub_f2fs_dir_iter_ctx *ctx)
       if (ret)
         return 1;
 
-      i += (name_len + F2FS_SLOT_LEN - 1) / F2FS_SLOT_LEN;
+      i += slots;
     }
 
     return 0;
