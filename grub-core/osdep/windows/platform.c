@@ -428,6 +428,12 @@ grub_install_register_ieee1275 (int is_prep, const char *install_device,
   grub_util_error ("%s", _("no IEEE1275 routines are available for your platform"));
 }
 
+char **
+grub_install_raid_prep_peers (const char *install_device __attribute__ ((unused)))
+{
+  return NULL;
+}
+
 void
 grub_install_sgi_setup (const char *install_device,
 			const char *imgfile, const char *destname)
